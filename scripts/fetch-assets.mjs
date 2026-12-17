@@ -1,5 +1,5 @@
 // Downloads raw assets into ../assets-raw (kept out of the repository).
-// Textures: ambientCG (CC0). Font: Noto Nastaliq Urdu (SIL OFL 1.1).
+// Textures: ambientCG (CC0). Font: Noto Nastaliq Urdu (SIL OFL 1.1). Sounds: BigSoundBank (CC0).
 // Run: node scripts/fetch-assets.mjs
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
@@ -38,4 +38,13 @@ for (const [file, src] of [
   if (await exists(out)) continue
   await writeFile(out, await get(FONT + src))
   console.log('font', file)
+}
+
+// Sounds: BigSoundBank (CC0). #281 "Motorcycle", #603 "75 cm3 Motorcycle Acceleration".
+await mkdir(new URL('sounds/', RAW), { recursive: true })
+for (const id of ['0281', '0603']) {
+  const out = new URL(`sounds/${id}.mp3`, RAW)
+  if (await exists(out)) continue
+  await writeFile(out, await get(`https://bigsoundbank.com/UPLOAD/mp3/${id}.mp3`))
+  console.log('sound', id)
 }

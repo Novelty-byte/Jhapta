@@ -11,7 +11,9 @@ npm run dev      # http://localhost:5173
 npm run build    # static site in dist/
 ```
 
-Debug: `?debug=1` shows fps and draw calls.
+Controls: WASD or arrows, Shift run, E get on or off the bike, Space brake, drag to look. On a phone: joystick and buttons.
+
+Debug: `?debug=1` shows fps and draw calls. `?view=top` and `?view=street` fly a free camera over the map.
 
 ## Assets
 
@@ -23,6 +25,8 @@ downloads, which are kept outside this repository in `../assets-raw/`:
 | `node scripts/fetch-assets.mjs` | ambientCG, Google Fonts repository | `../assets-raw/textures`, `../assets-raw/fonts` |
 | `node scripts/build-assets.mjs` | `../assets-raw` | `public/tex/world.jpg`, `public/fonts` |
 | `node scripts/build-map.mjs saddar` | `../assets-raw/osm/saddar.json` (OpenStreetMap, saved 17 Dec 2026) | `public/maps/saddar.json` |
+| `node scripts/build-characters.mjs` | `../assets-raw/quaternius-men` | `public/characters/*.glb` |
+| `node scripts/build-sounds.mjs` (needs ffmpeg) | `../assets-raw/sounds` | `public/sounds/*.wav` |
 
 The map script drops every name from the OpenStreetMap data.
 
@@ -31,3 +35,5 @@ The map script drops every name from the OpenStreetMap data.
 - Map data © OpenStreetMap contributors, ODbL.
 - Textures: ambientCG, CC0 (Asphalt031, Concrete036, Plaster007, PaintedPlaster016, Concrete034, Bricks084, PavingStones128, Ground103, Metal041B, CorrugatedSteel005).
 - Font: Noto Nastaliq Urdu, SIL Open Font License 1.1 (`public/fonts/OFL.txt`).
+- Characters: Quaternius Ultimate Modular Men, CC0.
+- Sounds: BigSoundBank, CC0 (#281 "Motorcycle", #603 "75 cm3 Motorcycle Acceleration").

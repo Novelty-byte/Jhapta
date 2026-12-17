@@ -1,0 +1,184 @@
+import * as THREE from 'three'
+import { Avatar } from './character'
+import { Bike, blobShadow } from './bike'
+import type { Input } from '../ui/input'
+import type { Collision } from '../world/collision'
+import type { Surface } from '../world/surface'
+
+// Shani: walks (1.4 m/s), runs (5 m/s), gets on and off the bike.
+const WALK = 1.4
+const RUN = 5
+const RADIUS = 0.3
+// playback speeds at which the clips' feet match the ground (found by eye)
+const WALK_CLIP = 1.25
+const RUN_CLIP = 4.2
+
+export type PlayerState = 'walk' | 'mount' | 'ride' | 'dismount'
+
+export class Player {
+  state: PlayerState = 'walk'
+  x = 0
+  z = 0
+  y = 0
+  heading = 0
+  vx = 0
+  vz = 0
+  private shadow: THREE.Mesh
+  private t = 0 // progress of getting on or off
+  private from = new THREE.Vector3()
+  private fromHeading = 0
+
+  avatar: Avatar
+  bike: Bike
+
+  constructor(avatar: Avatar, bike: Bike, scene: THREE.Scene) {
+    this.avatar = avatar
+    this.bike = bike
+    scene.add(avatar.root, bike.root)
+    this.shadow = blobShadow(0.7, 0.7)
+    scene.add(this.shadow)
+    avatar.play('Idle', 0)
+  }
+
+  get speed() {
+    return this.state === 'ride' ? Math.abs(this.bike.speed) : Math.hypot(this.vx, this.vz)
+  }
+  get riding() {
+    return this.state === 'ride' || this.state === 'mount'
+  }
+  nearBike() {
+    return this.state === 'walk' && Math.hypot(this.bike.x - this.x, this.bike.z - this.z) < 2.2
+  }
+
+  place(x: number, z: number, heading: number, surface: Surface) {
+    this.x = x
+    this.z = z
+    this.y = surface.height(x, z)
+    this.heading = heading
+  }
+
+  update(dt: number, input: Input, camYaw: number, col: Collision, surface: Surface) {
+    const a = this.avatar
+    if (this.state === 'walk') {
+      if (input.tapped('use') && this.nearBike() && Math.abs(this.bike.speed) < 1) {
+        this.state = 'mount'
+        this.t = 0
+        this.from.set(this.x, this.y, this.z)
+        this.fromHeading = this.heading
+        a.play('Interact', 0.15, 1.6)
+      }
+    } else if (this.state === 'ride') {
+      if (input.tapped('use') && Math.abs(this.bike.speed) < 4) {
+        this.state = 'dismount'
+        this.t = 0
+        this.bike.ridden = false
+      }
+    }
+
+    if (this.state === 'walk') this.walk(dt, input, camYaw, col, surface)
+    this.bike.update(dt, this.state === 'ride' ? { x: input.move.x, y: input.move.y, brake: input.brake } : null, col, surface)
+
+    if (this.state === 'mount') {
+      // step to the bike's left side and swing on
+      this.t += dt / 0.45
+      const seat = this.bike.seat.getWorldPosition(new THREE.Vector3())
+      const k = Math.min(1, this.t)
+      const e = k * k * (3 - 2 * k)
+      this.x = this.from.x + (this.bike.x - this.from.x) * e
+      this.z = this.from.z + (this.bike.z - this.from.z) * e
+      this.y = this.from.y + (seat.y - a.hipsHeight + 0.08 - this.from.y) * e
+      let dh = this.bike.heading - this.fromHeading
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+      this.heading = this.fromHeading + dh * e
+      if (this.t >= 1) {
+        this.state = 'ride'
+        this.bike.ridden = true
+        this.bike.seat.add(a.root)
+        a.root.position.set(0, -a.hipsHeight + 0.08, 0)
+        a.root.rotation.set(0, 0, 0)
+        a.play('Idle', 0.1)
+      }
+    } else if (this.state === 'dismount') {
+      this.t += dt / 0.35
+      if (this.t >= 1) {
+        // stand up beside the bike on its left, clear of walls
+        const [fx, fz] = this.bike.forward()
+        const lx = fz, lz = -fx
+        const p = { x: this.bike.x + lx * 0.75, z: this.bike.z + lz * 0.75 }
+        col.resolve(p, RADIUS)
+        if (col.inside(p.x, p.z)) {
+          p.x = this.bike.x - lx * 0.75
+          p.z = this.bike.z - lz * 0.75
+          col.resolve(p, RADIUS)
+        }
+        this.x = p.x
+        this.z = p.z
+        this.y = surface.height(p.x, p.z)
+        this.heading = this.bike.heading
+        this.vx = this.vz = 0
+        this.avatar.root.removeFromParent()
+        this.bike.root.parent!.add(this.avatar.root)
+        this.state = 'walk'
+        a.play('Idle', 0.2)
+      }
+    }
+
+    if (this.state === 'ride' || this.state === 'dismount') {
+      this.x = this.bike.x
+      this.z = this.bike.z
+      this.heading = this.bike.heading
+      this.y = this.bike.y
+    }
+
+    a.update(dt)
+    if (this.state === 'ride' || this.state === 'dismount') a.riderPose(this.bike.steer)
+    if (this.state === 'walk' || this.state === 'mount') {
+      a.root.position.set(this.x, this.y, this.z)
+      a.root.rotation.y = this.heading
+    }
+    this.shadow.visible = this.state === 'walk'
+    this.shadow.position.set(this.x, this.y + 0.02, this.z)
+  }
+
+  private walk(dt: number, input: Input, camYaw: number, col: Collision, surface: Surface) {
+    const mx = input.move.x, my = input.move.y
+    const mag = Math.min(1, Math.hypot(mx, my))
+    // camera-relative: forward is where the camera looks, right is screen right
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw)
+    const rx = -fz, rz = fx
+    let dx = fx * my + rx * mx, dz = fz * my + rz * mx
+    const dl = Math.hypot(dx, dz)
+    if (dl > 0) { dx /= dl; dz /= dl }
+    const top = (input.run ? RUN : WALK) * (input.touch && !input.run ? Math.max(0.35, mag) : 1)
+    const want = mag > 0.08 ? top : 0
+    const k = Math.min(1, dt * (want > 0 ? 8 : 10))
+    this.vx += (dx * want - this.vx) * k
+    this.vz += (dz * want - this.vz) * k
+    this.x += this.vx * dt
+    this.z += this.vz * dt
+    const p = { x: this.x, z: this.z }
+    col.resolve(p, RADIUS)
+    // the parked bike is in the way too
+    const bx = p.x - this.bike.x, bz = p.z - this.bike.z
+    const bd = Math.hypot(bx, bz)
+    if (bd < 0.75 && bd > 1e-4) { p.x = this.bike.x + (bx / bd) * 0.75; p.z = this.bike.z + (bz / bd) * 0.75 }
+    this.x = p.x
+    this.z = p.z
+    this.y += (surface.height(this.x, this.z) - this.y) * Math.min(1, dt * 16)
+    const sp = Math.hypot(this.vx, this.vz)
+    if (sp > 0.2) {
+      let d = Math.atan2(this.vx, this.vz) - this.heading
+      d = Math.atan2(Math.sin(d), Math.cos(d))
+      this.heading += d * Math.min(1, dt * 12)
+    }
+    const a = this.avatar
+    if (sp < 0.15) a.play('Idle', 0.25)
+    else if (sp < 2.6) {
+      a.play('Walk', 0.2)
+      a.setTimeScale(sp / WALK_CLIP)
+    } else {
+      a.play('Run', 0.2)
+      a.setTimeScale(sp / RUN_CLIP)
+    }
+  }
+}

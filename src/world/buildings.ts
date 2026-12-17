@@ -4,6 +4,7 @@ import { LAYER } from './textures'
 import { AC_UV, DARK_UV, PLAIN_UV, SIGN_COUNT, signUv, type UvRect } from './signs'
 import type { MapData } from './mapdata'
 import type { Footprint } from './lightmap'
+import { pot, tuft } from './details'
 
 export const GROUND_FLOOR = 4
 export const FLOOR = 3.2
@@ -34,7 +35,7 @@ function wallBox(dec: GeoBuilder, a: [number, number], dir: [number, number], nr
   dec.box(_m, w, h, d, WHITE, [0, 0, 0, 0], uvFaces(front, other))
 }
 
-export function buildBuildings(map: MapData, worldTile: (x: number, z: number) => GeoBuilder, decalTile: (x: number, z: number) => GeoBuilder, empressCentre: [number, number]) {
+export function buildBuildings(map: MapData, worldTile: (x: number, z: number) => GeoBuilder, decalTile: (x: number, z: number) => GeoBuilder, facadeTile: (x: number, z: number) => GeoBuilder, nearTile: (x: number, z: number) => GeoBuilder, empressCentre: [number, number]) {
   const footprints: Footprint[] = []
   for (const b of map.buildings) {
     const ring: [number, number][] = []
@@ -44,6 +45,8 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     const cz = ring.reduce((s, p) => s + p[1], 0) / n
     const geo = worldTile(cx, cz)
     const dec = decalTile(cx, cz)
+    const fac = facadeTile(cx, cz)
+    const near = nearTile(cx, cz)
     const seed = b.s
     const rnd = rng(seed)
     const top = GROUND_FLOOR + (b.f - 1) * FLOOR + PARAPET
@@ -91,6 +94,18 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
           for (let w = 0; w < nw; w++)
             if (rnd() < 0.14) wallBox(dec, a, dir, nrm, margin + (w + 0.5) * wp, GROUND_FLOOR + f * FLOOR + 0.18, 0.82, 0.56, 0.3, 0.02, AC_UV, PLAIN_UV)
       }
+      if (style === STYLE.shops && len >= 3) facade(fac, near, a, dir, nrm, len, b.f, top, seed, layer, tint, rnd)
+    }
+
+    // weeds along the roof edge of some buildings
+    if (!b.x && rnd() < 0.18) {
+      const k = Math.floor(rnd() * n)
+      const p = ring[k], q = ring[(k + 1) % n]
+      const ex = q[0] - p[0], ez = q[1] - p[1], el = Math.hypot(ex, ez)
+      if (el > 1) {
+        const nx = ez / el, nz = -ex / el
+        for (let t = 0.5; t < el - 0.5; t += 2 + rnd() * 5) tuft(near, p[0] + ex * (t / el) - nx * 0.25, p[1] + ez * (t / el) - nz * 0.25, top, 0.35 + rnd() * 0.3, rnd)
+      }
     }
 
     // roof
@@ -103,6 +118,80 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     }
   }
   return footprints
+}
+
+// A solid piece standing out from a wall (world material): centred at u along the edge, bottom at y,
+// from `out` to `out + d` in front of the wall. The face against the wall is left out.
+function wallPiece(geo: GeoBuilder, a: [number, number], dir: [number, number], nrm: [number, number], u: number, y: number, w: number, h: number, d: number, out: number, col: THREE.Color, info: [number, number, number, number], skip = 0) {
+  _x.set(-dir[0], 0, -dir[1])
+  _z.set(nrm[0], 0, nrm[1])
+  _m.makeBasis(_x, _y, _z).setPosition(a[0] + dir[0] * u + nrm[0] * (out + d / 2), y, a[1] + dir[1] * u + nrm[1] * (out + d / 2))
+  geo.box(_m, w, h, d, col, info, undefined, skip | (out === 0 ? BACK : 0))
+}
+
+const BACK = 1 << 1
+const BOTTOM = 1 << 5
+const SIDES = (1 << 2) | (1 << 3)
+const LEDGE = new THREE.Color(0xc9c3b8)
+const IRON = [0x2c2a28, 0x3a4a52, 0x4d3b2c, 0x2f4436].map((c) => new THREE.Color(c))
+const PIPE = new THREE.Color(0x6d6a64)
+
+// 3D street front: a concrete canopy over the shops, floor bands, balconies (concrete parapet or iron railing)
+// or sunshades over the windows, drain pipes, and plants. Uses the same window grid as the wall shader.
+function facade(geo: GeoBuilder, near: GeoBuilder, a: [number, number], dir: [number, number], nrm: [number, number], len: number, floors: number, top: number, seed: number, layer: number, tint: THREE.Color, rnd: () => number) {
+  const info: [number, number, number, number] = [layer, STYLE.prop, seed, len]
+  const ledge = LEDGE.clone().lerp(tint, 0.35)
+  wallPiece(geo, a, dir, nrm, len / 2, 3.92, len, 0.2, 0.5 + rnd() * 0.3, 0, ledge, info)
+  for (let t = 0.6; t < len - 0.6; t += 1.5 + rnd() * 4) if (rnd() < 0.15) tuft(near, a[0] + dir[0] * t + nrm[0] * 0.25, 4.12, a[1] + dir[1] * t + nrm[1] * 0.25, 0.3 + rnd() * 0.25, rnd)
+  if (floors < 2) return
+
+  const kind = fract(seed * 5.31) // building-wide: balconies, sunshades or plain
+  const wp = 2.7 + fract(seed * 7.3) * 1.3
+  const nw = Math.floor(len / wp)
+  const margin = (len - nw * wp) / 2
+  const ww = Math.min(Math.max(wp * 0.48, 0.9), 1.6)
+  const iron = IRON[Math.floor(fract(seed * 3.7) * IRON.length)]
+  const ironInfo: [number, number, number, number] = [LAYER.rust, STYLE.prop, seed, 1]
+  for (let f = 0; f < floors - 1; f++) {
+    const y0 = GROUND_FLOOR + f * FLOOR
+    for (let w = 0; w < nw; w++) {
+      const uc = margin + (w + 0.5) * wp
+      const h = fract(Math.sin(seed * 913 + w * 31.7 + f * 7.1) * 43758.5)
+      if (kind < 0.35 && h < 0.4) {
+        // balcony on the window bay
+        const bw = Math.min(wp - 0.25, ww + 1.3)
+        const bd = 0.8 + fract(seed * 11.3) * 0.35
+        wallPiece(geo, a, dir, nrm, uc, y0 - 0.14, bw, 0.14, bd, 0, ledge, info)
+        if (fract(seed * 17.9) < 0.55) {
+          wallPiece(geo, a, dir, nrm, uc, y0, bw, 0.95, 0.09, bd - 0.09, tint, info, BOTTOM | BACK)
+          wallPiece(geo, a, dir, nrm, uc - bw / 2 + 0.045, y0, 0.09, 0.95, bd - 0.09, 0, tint, info, BOTTOM)
+          wallPiece(geo, a, dir, nrm, uc + bw / 2 - 0.045, y0, 0.09, 0.95, bd - 0.09, 0, tint, info, BOTTOM)
+        } else {
+          for (const ry of [0.12, 0.5, 0.92]) wallPiece(geo, a, dir, nrm, uc, y0 + ry, bw, 0.045, 0.045, bd - 0.045, iron, ironInfo, SIDES | BACK)
+          for (const s of [-1, 1]) wallPiece(geo, a, dir, nrm, uc + s * (bw / 2 - 0.025), y0 + 0.92, 0.045, 0.045, bd - 0.045, 0, iron, ironInfo, BOTTOM)
+          const bars = Math.round(bw / 0.22)
+          for (let k = 0; k <= bars; k++) wallPiece(geo, a, dir, nrm, uc - bw / 2 + 0.03 + (k * (bw - 0.06)) / bars, y0 + 0.12, 0.03, 0.8, 0.03, bd - 0.04, iron, ironInfo, ~1)
+        }
+        if (rnd() < 0.35) {
+          const pu = uc + (rnd() < 0.5 ? -1 : 1) * (bw / 2 - 0.3)
+          pot(near, a[0] + dir[0] * pu + nrm[0] * (bd - 0.3), y0, a[1] + dir[1] * pu + nrm[1] * (bd - 0.3), rnd)
+        }
+      } else if (kind < 0.62) {
+        // concrete sunshade over the window
+        wallPiece(geo, a, dir, nrm, uc, y0 + 2.38, ww + 0.5, 0.07, 0.38, 0, ledge, info)
+        if (rnd() < 0.05) tuft(near, a[0] + dir[0] * uc + nrm[0] * 0.2, y0 + 2.45, a[1] + dir[1] * uc + nrm[1] * 0.2, 0.3, rnd)
+      }
+    }
+  }
+  if (rnd() < 0.35) {
+    // drain pipe from the roof, sometimes with a sapling growing out of the wall beside it
+    const pu = rnd() < 0.5 ? 0.25 : len - 0.25
+    wallPiece(geo, a, dir, nrm, pu, 0, 0.11, top - 0.1, 0.11, 0.03, PIPE, [LAYER.rust, STYLE.prop, seed, 1], BACK | BOTTOM)
+    if (rnd() < 0.5) {
+      const sy = GROUND_FLOOR + rnd() * (top - GROUND_FLOOR - 1.5)
+      tuft(near, a[0] + dir[0] * (pu + (pu < 1 ? 0.25 : -0.25)) + nrm[0] * 0.05, sy, a[1] + dir[1] * (pu + (pu < 1 ? 0.25 : -0.25)) + nrm[1] * 0.05, 0.55 + rnd() * 0.4, rnd, [nrm[0] * 0.9, nrm[1] * 0.9])
+    }
+  }
 }
 
 export function insideRing(x: number, z: number, ring: [number, number][]) {

@@ -10,6 +10,9 @@ import { bakeGroundLight } from './lightmap'
 import { createWorldMaterial, createDecalMaterial } from './material'
 import { createSignAtlas } from './signs'
 import type { Atmosphere } from './atmosphere'
+import { Collision } from './collision'
+import { Surface } from './surface'
+import { buildClutter } from './clutter'
 
 export interface WorldOptions {
   textureSize: number // 512 on High, 256 on Low
@@ -21,7 +24,16 @@ export interface World {
   map: MapData
   tower: [number, number] | null
   fontReady: Promise<void>
+  collision: Collision
+  surface: Surface
+  update(eye: THREE.Vector3): void
+  material: THREE.Material // the shared world material (vehicles built in code use it too)
 }
+
+// Draw distances (metres from the eye to the tile): the haze is solid by about 600 m.
+const FAR = 640
+const MID = 340 // balconies, sunshades, signs, AC units
+const NEAR = 170 // weeds, rubbish, pots
 
 // Builds Saddar: one merged mesh per 100 m tile for ground, buildings and props (one draw call each),
 // one per tile for signs, plus the Empress Market clock faces and the bare ground beyond the map.
@@ -36,13 +48,31 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
   }
   const worldB = new Map<string, GeoBuilder>()
   const decalB = new Map<string, GeoBuilder>()
+  const facadeB = new Map<string, GeoBuilder>()
+  const nearB = new Map<string, GeoBuilder>()
   const worldTile = tiles(worldB)
+  const nearTile = tiles(nearB)
 
   buildGround(map, worldTile)
   const empress = buildEmpress(map, worldTile)
-  const footprints = buildBuildings(map, worldTile, tiles(decalB), empress?.centre ?? [0, 0])
+  const footprints = buildBuildings(map, worldTile, tiles(decalB), tiles(facadeB), nearTile, empress?.centre ?? [0, 0])
   if (empress) footprints.push(...empress.footprints)
-  buildBlockers(map, worldTile)
+
+  // collision: every building outline, a line across each blocked exit, and the edge of the playable box
+  const collision = new Collision()
+  const surface = new Surface(map)
+  for (const f of footprints) collision.addRing(f.ring)
+  for (const b of buildBlockers(map, worldTile)) {
+    const cx = b.x + b.dx * 2.5, cz = b.z + b.dz * 2.5
+    const hx = b.dz * (b.w / 2 + 1.5), hz = -b.dx * (b.w / 2 + 1.5)
+    collision.addSegment(cx - hx, cz - hz, cx + hx, cz + hz)
+  }
+  const P = map.play
+  collision.addSegment(P.x0, P.z0, P.x1, P.z0)
+  collision.addSegment(P.x1, P.z0, P.x1, P.z1)
+  collision.addSegment(P.x1, P.z1, P.x0, P.z1)
+  collision.addSegment(P.x0, P.z1, P.x0, P.z0)
+  buildClutter(map, worldTile, nearTile, surface, collision)
 
   const light = bakeGroundLight(footprints, map.ext, atmo.sunDir, opts.lightPpm)
   const worldMat = createWorldMaterial({ textures, light, rect: map.ext, skyReflection: atmo.zenith.clone().lerp(atmo.horizon, 0.4) })
@@ -50,15 +80,26 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
   const decalMat = createDecalMaterial(atlas.texture, light, map.ext)
 
   const group = new THREE.Group()
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+  const culled: { mesh: THREE.Mesh; x: number; z: number; far: number }[] = []
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, key?: string, far = 0) => {
     const mesh = new THREE.Mesh(geo, mat)
     mesh.matrixAutoUpdate = false
     group.add(mesh)
+    if (key) {
+      const [ix, iz] = key.split(',').map(Number)
+      culled.push({ mesh, x: (ix + 0.5) * T, z: (iz + 0.5) * T, far: far + T * 0.71 })
+    }
   }
-  for (const b of worldB.values()) add(b.build(), worldMat)
-  for (const b of decalB.values()) add(b.build(true), decalMat)
+  for (const [k, b] of worldB) add(b.build(), worldMat, k, FAR)
+  for (const [k, b] of facadeB) add(b.build(), worldMat, k, MID)
+  for (const [k, b] of nearB) add(b.build(), worldMat, k, NEAR)
+  for (const [k, b] of decalB) add(b.build(true), decalMat, k, MID)
   add(buildApron(map).build(), worldMat)
   if (empress) add(empress.faces.build(true), createDecalMaterial(empress.clockTexture, light, map.ext))
 
-  return { group, map, tower: empress?.tower ?? null, fontReady: atlas.ready }
+  return { group, map, tower: empress?.tower ?? null, fontReady: atlas.ready, collision, surface, material: worldMat,
+    update(eye) {
+      for (const c of culled) c.mesh.visible = Math.hypot(c.x - eye.x, c.z - eye.z) < c.far
+    },
+  }
 }

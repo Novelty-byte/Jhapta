@@ -1,0 +1,288 @@
+import * as THREE from 'three'
+import { GeoBuilder, STYLE } from '../world/builder'
+import { LAYER } from '../world/textures'
+import type { Collision } from '../world/collision'
+import type { Surface } from '../world/surface'
+
+// A 70 cc street motorbike at real size (wheelbase 1.2 m, wheels 0.58 m, seat 0.78 m), built in code.
+// Model faces +Z. Handling is arcade: small-engine pull, lean into turns, light rear slide on the brake.
+const C = (h: number) => new THREE.Color(h)
+const RED = C(0x8e1d1a)
+const BLACK = C(0x151413)
+const DARK = C(0x2b2a28)
+const CHROME = C(0xb9b6b0)
+const ENGINE = C(0x55524d)
+const TYRE = C(0x1a1918)
+const LAMP = C(0xf1ead2)
+const REDLAMP = C(0xa3201a)
+const PLATE = C(0xe8e4d6)
+const MIRROR = C(0x343638)
+
+const R_WHEEL = 0.29
+const WHEELBASE = 1.2
+export const SEAT_Y = 0.78
+const MAX_SPEED = 18 // m/s, about 65 km/h
+const GEARS = [0, 4.5, 8.5, 13, MAX_SPEED + 0.5]
+
+const solid = (seed = 0.3): [number, number, number, number] => [LAYER.concrete, STYLE.solid, seed, 0]
+const metal = (seed = 0.3): [number, number, number, number] => [LAYER.rust, STYLE.prop, seed, 1]
+const _m = new THREE.Matrix4()
+const _q = new THREE.Quaternion()
+const _e = new THREE.Euler()
+const _p = new THREE.Vector3()
+const _s = new THREE.Vector3()
+function M(x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz))
+}
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 8)
+const SPHERE = new THREE.SphereGeometry(1, 10, 6)
+
+function boxAt(g: GeoBuilder, x: number, y: number, z: number, w: number, h: number, d: number, col: THREE.Color, rx = 0, info = solid()) {
+  // box() puts the bottom at y, so centre it
+  g.box(M(x, y - h / 2, z, rx), w, h, d, col, info)
+}
+function rod(g: GeoBuilder, a: THREE.Vector3, b: THREE.Vector3, r: number, col: THREE.Color, info = solid()) {
+  const d = b.clone().sub(a)
+  const len = d.length()
+  _q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())
+  _m.compose(a.clone().add(b).multiplyScalar(0.5), _q, _s.set(r, len, r))
+  g.geometry(CYL, _m, col, info)
+}
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+
+function wheel() {
+  const g = new GeoBuilder()
+  g.geometry(new THREE.TorusGeometry(R_WHEEL - 0.045, 0.045, 6, 18), M(0, 0, 0, 0, Math.PI / 2), TYRE, solid(0.1))
+  g.geometry(new THREE.TorusGeometry(R_WHEEL - 0.085, 0.012, 4, 18), M(0, 0, 0, 0, Math.PI / 2), CHROME, metal())
+  g.geometry(CYL, M(0, 0, 0, 0, 0, Math.PI / 2, 0.05, 0.11, 0.05), ENGINE, metal())
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2
+    const side = i % 2 ? 0.035 : -0.035
+    rod(g, V(side, 0, 0), V(0, Math.cos(a) * (R_WHEEL - 0.09), Math.sin(a) * (R_WHEEL - 0.09)), 0.0035, CHROME, metal())
+  }
+  return g
+}
+
+function body() {
+  const g = new GeoBuilder()
+  const rz = -WHEELBASE / 2, fz = WHEELBASE / 2
+  // frame: backbone from the steering head down under the tank to the swingarm pivot
+  rod(g, V(0, 0.86, fz - 0.18), V(0, 0.52, -0.05), 0.03, RED)
+  rod(g, V(0, 0.52, -0.05), V(0, 0.42, -0.18), 0.03, RED)
+  // swingarm and rear shocks
+  for (const s of [-0.09, 0.09]) {
+    rod(g, V(s, 0.36, -0.18), V(s, R_WHEEL, rz), 0.018, DARK)
+    rod(g, V(s, R_WHEEL + 0.03, rz + 0.06), V(s, 0.72, -0.32), 0.022, CHROME, metal())
+    rod(g, V(s, 0.47, -0.36), V(s, 0.6, -0.3), 0.032, DARK)
+  }
+  // engine: cylinder head with fins, crankcase
+  boxAt(g, 0, 0.36, 0.04, 0.24, 0.2, 0.3, ENGINE, 0, metal(0.6))
+  for (let i = 0; i < 4; i++) boxAt(g, 0, 0.42 + i * 0.035, 0.2 - i * 0.012, 0.2, 0.018, 0.16, ENGINE, -0.55, metal(0.6))
+  g.geometry(CYL, M(-0.13, 0.3, -0.02, 0, 0, Math.PI / 2, 0.11, 0.04, 0.11), CHROME, metal()) // side cover
+  // tank, side covers, seat
+  g.geometry(SPHERE, M(0, 0.86, 0.24, 0.12, 0, 0, 0.15, 0.1, 0.25), RED, solid(0.5))
+  boxAt(g, 0, 0.72, -0.12, 0.2, 0.16, 0.18, RED)
+  g.geometry(SPHERE, M(0, 0.79, -0.24, 0, 0, 0, 0.13, 0.055, 0.32), BLACK, solid(0.2)) // seat
+  boxAt(g, 0, 0.72, -0.27, 0.22, 0.06, 0.56, DARK)
+  // rear mudguard, carrier, tail light, number plate
+  boxAt(g, 0, 0.66, rz - 0.04, 0.13, 0.02, 0.42, RED, 0.35)
+  boxAt(g, 0, 0.78, -0.62, 0.24, 0.025, 0.34, DARK)
+  boxAt(g, 0, 0.66, rz - 0.27, 0.11, 0.05, 0.05, REDLAMP)
+  g.box(M(0, 0.47, rz - 0.3, -0.25), 0.26, 0.14, 0.01, PLATE, solid(0.9))
+  // exhaust from the head, along the right side
+  rod(g, V(-0.06, 0.4, 0.22), V(-0.13, 0.26, 0.05), 0.022, CHROME, metal())
+  rod(g, V(-0.13, 0.26, 0.05), V(-0.15, 0.3, -0.45), 0.024, CHROME, metal())
+  rod(g, V(-0.15, 0.3, -0.45), V(-0.15, 0.36, -0.72), 0.04, CHROME, metal())
+  // chain guard, footrests, kick and side stand
+  boxAt(g, 0.11, 0.33, -0.3, 0.02, 0.06, 0.62, DARK, -0.12)
+  rod(g, V(-0.22, 0.3, -0.02), V(0.22, 0.3, -0.02), 0.012, DARK)
+  return g
+}
+
+function fork() {
+  // everything that turns with the handlebar, around the steering axis at the origin
+  const g = new GeoBuilder()
+  for (const s of [-0.075, 0.075]) rod(g, V(s, 0.1, 0.02), V(s, -0.55, 0.22), 0.022, CHROME, metal())
+  boxAt(g, 0, -0.26, 0.16, 0.12, 0.02, 0.38, RED, -0.25) // front mudguard
+  g.geometry(CYL, M(0, 0.0, 0.16, Math.PI / 2, 0, 0, 0.085, 0.09, 0.085), CHROME, metal()) // headlight shell
+  g.geometry(CYL, M(0, 0.0, 0.21, Math.PI / 2, 0, 0, 0.075, 0.01, 0.075), LAMP, solid(0.95))
+  rod(g, V(-0.33, 0.24, -0.04), V(0.33, 0.24, -0.04), 0.012, CHROME, metal()) // handlebar
+  rod(g, V(-0.33, 0.24, -0.04), V(-0.27, 0.13, 0.04), 0.012, CHROME, metal())
+  rod(g, V(0.33, 0.24, -0.04), V(0.27, 0.13, 0.04), 0.012, CHROME, metal())
+  for (const s of [-1, 1]) {
+    rod(g, V(s * 0.31, 0.24, -0.04), V(s * 0.38, 0.24, -0.04), 0.018, BLACK) // grips
+    rod(g, V(s * 0.22, 0.25, -0.03), V(s * 0.27, 0.46, -0.03), 0.006, CHROME, metal()) // mirror stems
+    g.geometry(CYL, M(s * 0.28, 0.5, -0.03, Math.PI / 2, 0, 0, 0.045, 0.012, 0.045), MIRROR, solid(0.1))
+  }
+  return g
+}
+
+export class Bike {
+  root = new THREE.Group() // position and heading
+  lean = new THREE.Group() // roll into turns
+  seat = new THREE.Group() // the rider sits on this
+  private steerG = new THREE.Group()
+  private frontW: THREE.Mesh
+  private rearW: THREE.Mesh
+  shadow: THREE.Mesh
+
+  x = 0
+  z = 0
+  y = 0
+  heading = 0
+  vx = 0
+  vz = 0
+  speed = 0 // signed, along the heading
+  steer = 0
+  leanAngle = 0
+  rpm = 0
+  throttle = 0
+  gear = 1
+  ridden = false
+  bump = 0 // set on a wall hit, 0..1
+
+  constructor(material: THREE.Material) {
+    const add = (g: GeoBuilder, parent: THREE.Object3D) => {
+      const mesh = new THREE.Mesh(g.build(), material)
+      parent.add(mesh)
+      return mesh
+    }
+    this.root.add(this.lean)
+    add(body(), this.lean)
+    this.rearW = add(wheel(), this.lean)
+    this.rearW.position.set(0, R_WHEEL, -WHEELBASE / 2)
+    // steering head (turns about the vertical; the fork tubes are drawn raked)
+    this.steerG.position.set(0, 0.86, WHEELBASE / 2 - 0.2)
+    this.lean.add(this.steerG)
+    add(fork(), this.steerG)
+    this.frontW = add(wheel(), this.steerG)
+    this.frontW.position.set(0, R_WHEEL - 0.86, 0.2)
+    this.seat.position.set(0, SEAT_Y, -0.2)
+    this.lean.add(this.seat)
+    this.shadow = blobShadow(0.55, 1.25)
+    this.root.add(this.shadow)
+  }
+
+  place(x: number, z: number, heading: number, y = 0) {
+    this.x = x
+    this.z = z
+    this.y = y
+    this.heading = heading
+    this.vx = this.vz = this.speed = 0
+    this.sync(0)
+  }
+
+  forward() {
+    return [Math.sin(this.heading), Math.cos(this.heading)] as const
+  }
+
+  update(dt: number, ctl: { x: number; y: number; brake: boolean } | null, col: Collision, surface: Surface) {
+    const [fx, fz] = this.forward()
+    const rx = -fz, rz = fx // right of the heading
+    let vf = this.vx * fx + this.vz * fz
+    let vl = this.vx * rx + this.vz * rz
+    const thr = ctl ? Math.max(0, ctl.y) : 0
+    const brk = ctl ? Math.max(0, -ctl.y) : 0
+    const hand = ctl?.brake ?? false
+    this.throttle += (thr - this.throttle) * Math.min(1, dt * 6)
+
+    // engine pull fades toward top speed; brakes; slow reverse when stopped
+    if (thr > 0 && vf > -0.5) vf += thr * 3.4 * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / MAX_SPEED, 1.6)) * dt
+    if (brk > 0) {
+      if (vf > 0.4) vf = Math.max(0, vf - brk * 7.5 * dt)
+      else vf = Math.max(-2, vf - brk * 2.5 * dt)
+    }
+    if (hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 8.5 * dt)
+    vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.25 + 0.006 * vf * vf + (ctl ? 0 : 1.5)) * dt)
+
+    // steering: tighter at low speed, limited by grip at high speed
+    const st = ctl ? ctl.x : 0
+    this.steer += (st - this.steer) * Math.min(1, dt * 7)
+    const av = Math.abs(vf)
+    const yawRate = this.steer * Math.min((av / WHEELBASE) * Math.tan(0.62), 10 / Math.max(av, 0.1)) * Math.sign(vf || 1)
+    this.heading -= yawRate * dt
+    // rear grip: lower on the hand brake gives a short slide
+    vl *= Math.exp(-(hand && av > 6 ? 2.2 : 14) * dt)
+
+    const [nfx, nfz] = this.forward()
+    const nrx = -nfz, nrz = nfx
+    this.vx = nfx * vf + nrx * vl
+    this.vz = nfz * vf + nrz * vl
+    this.x += this.vx * dt
+    this.z += this.vz * dt
+
+    // collision: two circles along the bike; slide along walls, lose speed into them
+    const front = { x: this.x + nfx * 0.55, z: this.z + nfz * 0.55 }
+    const back = { x: this.x - nfx * 0.5, z: this.z - nfz * 0.5 }
+    const f0x = front.x, f0z = front.z, b0x = back.x, b0z = back.z
+    col.resolve(front, 0.36)
+    col.resolve(back, 0.32)
+    const px = (front.x - f0x + back.x - b0x) / 2, pz = (front.z - f0z + back.z - b0z) / 2
+    const pl = Math.hypot(px, pz)
+    if (pl > 1e-5) {
+      this.x += px
+      this.z += pz
+      const nx = px / pl, nz = pz / pl
+      const vn = this.vx * nx + this.vz * nz
+      if (vn < 0) {
+        this.vx -= nx * vn
+        this.vz -= nz * vn
+        const loss = Math.min(0.6, -vn * 0.06)
+        this.vx *= 1 - loss
+        this.vz *= 1 - loss
+        this.bump = Math.min(1, this.bump + -vn * 0.15)
+      }
+    }
+    this.speed = this.vx * nfx + this.vz * nfz
+    this.bump = Math.max(0, this.bump - dt * 3)
+
+    // gears for the engine note
+    const s = Math.abs(this.speed)
+    while (this.gear < 4 && s > GEARS[this.gear]) this.gear++
+    while (this.gear > 1 && s < GEARS[this.gear - 1] - 1) this.gear--
+    const lo = GEARS[this.gear - 1], hi = GEARS[this.gear]
+    const target = this.ridden ? 0.18 + 0.82 * Math.min(1, Math.max(0, (s - lo * 0.7) / (hi - lo * 0.7))) * (0.6 + 0.4 * this.throttle) : 0
+    this.rpm += (target - this.rpm) * Math.min(1, dt * 5)
+
+    // lean from the turn, small bob over kerbs
+    const leanTarget = this.ridden ? Math.max(-0.55, Math.min(0.55, Math.atan((this.speed * yawRate) / 9.8))) : -0.12
+    this.leanAngle += (leanTarget - this.leanAngle) * Math.min(1, dt * 6)
+    const gy = surface.height(this.x, this.z)
+    this.y += (gy - this.y) * Math.min(1, dt * 14)
+    this.sync(dt)
+  }
+
+  private sync(dt: number) {
+    this.root.position.set(this.x, this.y, this.z)
+    this.root.rotation.y = this.heading
+    this.lean.rotation.z = this.leanAngle
+    this.lean.position.y = Math.sin(performance.now() * 0.03) * 0.003 * this.rpm
+    this.steerG.rotation.y = -this.steer * (0.45 - 0.37 * Math.min(1, Math.abs(this.speed) / 12))
+    const spin = (this.speed / R_WHEEL) * dt
+    this.frontW.rotation.x += spin
+    this.rearW.rotation.x += spin
+  }
+}
+
+// A soft dark blob on the ground under people and vehicles (Low quality shadow, plan section 12).
+let blobTex: THREE.Texture | null = null
+export function blobShadow(w: number, l: number) {
+  if (!blobTex) {
+    const c = document.createElement('canvas')
+    c.width = c.height = 64
+    const g = c.getContext('2d')!
+    const grd = g.createRadialGradient(32, 32, 4, 32, 32, 32)
+    grd.addColorStop(0, 'rgba(0,0,0,0.55)')
+    grd.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = grd
+    g.fillRect(0, 0, 64, 64)
+    blobTex = new THREE.CanvasTexture(c)
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+  )
+  m.position.y = 0.02
+  m.renderOrder = 1
+  return m
+}

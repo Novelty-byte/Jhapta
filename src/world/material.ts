@@ -241,7 +241,7 @@ if (style < 0.5) {
     albedo = mix(tex * vColor.rgb, paintC * (0.7 + 0.3 * tex.r), 0.75 * fade);
   }
   shadow = mix(gl.r, 1.0, smoothstep(1.0, 6.0, vWPos.y));
-  ao = mix(0.55, 1.0, gl.g);
+  ao = mix(0.55, 1.0, max(gl.g, smoothstep(1.0, 6.0, vWPos.y))); // street-level AO only
 }
 `
 

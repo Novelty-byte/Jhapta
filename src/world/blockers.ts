@@ -12,7 +12,7 @@ const WALK = new Set(['pedestrian', 'footway', 'track'])
 // Every road out of the playable box is closed by something Karachi already has.
 // Local frame per exit: x across the road, z pointing into the box.
 export function buildBlockers(map: MapData, worldTile: (x: number, z: number) => GeoBuilder) {
-  const placed: { x: number; z: number; w: number; kind: BlockerKind }[] = []
+  const placed: { x: number; z: number; w: number; dx: number; dz: number; kind: BlockerKind }[] = []
   const m = new THREE.Matrix4()
   const X = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3()
   for (const e of map.exits) {
@@ -32,7 +32,7 @@ export function buildBlockers(map: MapData, worldTile: (x: number, z: number) =>
     const cx = e.x + e.dx * 2.5, cz = e.z + e.dz * 2.5
     m.makeBasis(X, Y, Z).setPosition(cx, 0, cz)
     const geo = worldTile(cx, cz)
-    placed.push({ x: e.x, z: e.z, w: width, kind })
+    placed.push({ x: e.x, z: e.z, w: width, dx: e.dx, dz: e.dz, kind })
 
     if (kind === 'naka') {
       const n = Math.ceil(e.w / 2.3)

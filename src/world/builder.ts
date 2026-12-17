@@ -77,7 +77,7 @@ export class GeoBuilder {
 
   // Box centred at the origin of matrix m, size w (x) × h (y) × d (z), bottom at y = 0.
   // uv for textured props is in metres per face.
-  box(m: THREE.Matrix4, w: number, h: number, d: number, col: THREE.Color, info: [number, number, number, number], faceUv?: (face: number) => [number, number][] | undefined) {
+  box(m: THREE.Matrix4, w: number, h: number, d: number, col: THREE.Color, info: [number, number, number, number], faceUv?: (face: number) => [number, number][] | undefined, skip = 0) {
     const x = w / 2, z = d / 2
     const P: Vec3[] = [
       [-x, 0, z], [x, 0, z], [x, h, z], [-x, h, z], // front +z
@@ -91,6 +91,7 @@ export class GeoBuilder {
     const span: [number, number][] = [[w, h], [w, h], [d, h], [d, h], [w, d], [w, d]]
     _nm.getNormalMatrix(m)
     for (let f = 0; f < 6; f++) {
+      if (skip & (1 << f)) continue // faces: 0 +z, 1 -z, 2 +x, 3 -x, 4 top, 5 bottom
       const q = P.slice(f * 4, f * 4 + 4).map((p) => _v.set(p[0], p[1], p[2]).applyMatrix4(m).toArray() as Vec3)
       const n = _n.set(...N[f]).applyMatrix3(_nm).normalize().toArray() as Vec3
       const [su, sv] = span[f]
