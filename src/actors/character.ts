@@ -17,6 +17,15 @@ const _pq = new THREE.Quaternion()
 const _aq = new THREE.Quaternion()
 const _rq = new THREE.Quaternion()
 const _ax = new THREE.Vector3()
+const _a = new THREE.Vector3()
+const _b = new THREE.Vector3()
+const _c = new THREE.Vector3()
+const _ab = new THREE.Vector3()
+const _ac = new THREE.Vector3()
+const _at = new THREE.Vector3()
+const _ax0 = new THREE.Vector3()
+const _ax1 = new THREE.Vector3()
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v))
 const X = new THREE.Vector3(1, 0, 0)
 const Z = new THREE.Vector3(0, 0, 1)
 
@@ -91,6 +100,47 @@ export class Avatar {
     // local' = parentWorld^-1 * R * parentWorld * local
     b.quaternion.premultiply(_pq.clone().invert().multiply(_aq).multiply(_pq))
     b.updateMatrixWorld(true)
+  }
+
+  // Same as turn, with the axis in world space.
+  private turnWorld(b: THREE.Bone, axis: THREE.Vector3, angle: number) {
+    if (!b.parent || !Number.isFinite(angle) || Math.abs(angle) < 1e-5) return
+    if (!this.posed.has(b)) this.posed.set(b, b.quaternion.clone())
+    b.parent.getWorldQuaternion(_pq)
+    _aq.setFromAxisAngle(axis, angle)
+    b.quaternion.premultiply(_pq.clone().invert().multiply(_aq).multiply(_pq))
+    b.updateMatrixWorld(true)
+  }
+
+  // Two-bone arm IK: puts the wrist on a world-space target, keeping the elbow bent the way it already is.
+  reach(s: 'L' | 'R', target: THREE.Vector3) {
+    const ua = this.bones.get(`UpperArm${s}`), la = this.bones.get(`LowerArm${s}`), wr = this.bones.get(`Wrist${s}`)
+    if (!ua || !la || !wr) return
+    ua.getWorldPosition(_a)
+    la.getWorldPosition(_b)
+    wr.getWorldPosition(_c)
+    const lab = _a.distanceTo(_b), lcb = _b.distanceTo(_c)
+    const lat = Math.max(0.01, Math.min(lab + lcb - 0.005, _a.distanceTo(target)))
+    _ab.subVectors(_b, _a).normalize()
+    _ac.subVectors(_c, _a).normalize()
+    _at.subVectors(target, _a).normalize()
+    const ac_ab0 = Math.acos(clamp1(_ac.dot(_ab)))
+    const ba_bc0 = Math.acos(clamp1(_a.clone().sub(_b).normalize().dot(_c.clone().sub(_b).normalize())))
+    const ac_at0 = Math.acos(clamp1(_ac.dot(_at)))
+    const ac_ab1 = Math.acos(clamp1((lcb * lcb - lab * lab - lat * lat) / (-2 * lab * lat)))
+    const ba_bc1 = Math.acos(clamp1((lat * lat - lab * lab - lcb * lcb) / (-2 * lab * lcb)))
+    _ax0.crossVectors(_ac, _ab).normalize()
+    _ax1.crossVectors(_ac, _at).normalize()
+    this.turnWorld(ua, _ax0, ac_ab1 - ac_ab0)
+    this.turnWorld(la, _ax0, ba_bc1 - ba_bc0)
+    if (_ax1.lengthSq() > 0.5) this.turnWorld(ua, _ax1, ac_at0)
+  }
+
+  // Fingers closed round a bar that runs across the character (root frame X).
+  grip(s: 'L' | 'R', curl: number) {
+    for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) this.turn(`${f}${i}${s}`, X, curl)
+    this.turn(`Thumb2${s}`, X, curl * 0.6)
+    this.turn(`Thumb3${s}`, X, curl * 0.6)
   }
 
   // Sitting on the bike, hands on the bars: set on top of the Idle clip after the mixer runs.

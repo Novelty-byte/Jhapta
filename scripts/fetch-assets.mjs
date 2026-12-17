@@ -1,5 +1,6 @@
 // Downloads raw assets into ../assets-raw (kept out of the repository).
 // Textures: ambientCG (CC0). Font: Noto Nastaliq Urdu (SIL OFL 1.1). Sounds: BigSoundBank (CC0).
+// Characters (Quaternius "Ultimate Modular Men", CC0) are a manual download: see scripts/build-characters.mjs.
 // Run: node scripts/fetch-assets.mjs
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { unzipSync } from 'fflate'

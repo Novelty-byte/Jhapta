@@ -21,7 +21,7 @@ const MIRROR = C(0x343638)
 const R_WHEEL = 0.29
 const WHEELBASE = 1.2
 export const SEAT_Y = 0.78
-const MAX_SPEED = 18 // m/s, about 65 km/h
+const MAX_SPEED = 19.5 // m/s where the engine stops pulling; drag holds the top speed near 64 km/h
 const GEARS = [0, 4.5, 8.5, 13, MAX_SPEED + 0.5]
 
 const solid = (seed = 0.3): [number, number, number, number] => [LAYER.concrete, STYLE.solid, seed, 0]
@@ -172,6 +172,10 @@ export class Bike {
     this.sync(0)
   }
 
+  backDir(out: THREE.Vector3) {
+    return out.set(-Math.sin(this.heading), 0, -Math.cos(this.heading))
+  }
+
   forward() {
     return [Math.sin(this.heading), Math.cos(this.heading)] as const
   }
@@ -186,14 +190,18 @@ export class Bike {
     const hand = ctl?.brake ?? false
     this.throttle += (thr - this.throttle) * Math.min(1, dt * 6)
 
-    // engine pull fades toward top speed; brakes; slow reverse when stopped
-    if (thr > 0 && vf > -0.5) vf += thr * 3.4 * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / MAX_SPEED, 1.6)) * dt
+    // engine pull fades toward top speed; brakes; slow reverse when stopped.
+    // Throttle while rolling back stops the bike first (quickly), and the brake runs on into reverse.
+    if (thr > 0) {
+      if (vf < 0) vf = Math.min(0, vf + thr * 9 * dt)
+      else vf += thr * 3.4 * Math.max(0, 1 - Math.pow(vf / MAX_SPEED, 2)) * dt
+    }
     if (brk > 0) {
-      if (vf > 0.4) vf = Math.max(0, vf - brk * 7.5 * dt)
-      else vf = Math.max(-2, vf - brk * 2.5 * dt)
+      if (vf > 0.3) vf -= brk * 7.5 * dt
+      else vf = Math.max(-2.5, vf - brk * 4 * dt)
     }
     if (hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 8.5 * dt)
-    vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.25 + 0.006 * vf * vf + (ctl ? 0 : 1.5)) * dt)
+    vf -= Math.sign(vf) * Math.min(Math.abs(vf), (0.15 + 0.0012 * vf * vf + (thr > 0 ? 0 : 0.6) + (ctl ? 0 : 1.5)) * dt)
 
     // steering: tighter at low speed, limited by grip at high speed
     const st = ctl ? ctl.x : 0
@@ -208,31 +216,9 @@ export class Bike {
     const nrx = -nfz, nrz = nfx
     this.vx = nfx * vf + nrx * vl
     this.vz = nfz * vf + nrz * vl
-    this.x += this.vx * dt
-    this.z += this.vz * dt
-
-    // collision: two circles along the bike; slide along walls, lose speed into them
-    const front = { x: this.x + nfx * 0.55, z: this.z + nfz * 0.55 }
-    const back = { x: this.x - nfx * 0.5, z: this.z - nfz * 0.5 }
-    const f0x = front.x, f0z = front.z, b0x = back.x, b0z = back.z
-    col.resolve(front, 0.36)
-    col.resolve(back, 0.32)
-    const px = (front.x - f0x + back.x - b0x) / 2, pz = (front.z - f0z + back.z - b0z) / 2
-    const pl = Math.hypot(px, pz)
-    if (pl > 1e-5) {
-      this.x += px
-      this.z += pz
-      const nx = px / pl, nz = pz / pl
-      const vn = this.vx * nx + this.vz * nz
-      if (vn < 0) {
-        this.vx -= nx * vn
-        this.vz -= nz * vn
-        const loss = Math.min(0.6, -vn * 0.06)
-        this.vx *= 1 - loss
-        this.vz *= 1 - loss
-        this.bump = Math.min(1, this.bump + -vn * 0.15)
-      }
-    }
+    // (collision circles are 0.32 to 0.36 m, so each step stays well under that)
+    const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vz) * dt) / 0.12))
+    for (let i = 0; i < steps; i++) this.step(dt / steps, nfx, nfz, col)
     this.speed = this.vx * nfx + this.vz * nfz
     this.bump = Math.max(0, this.bump - dt * 3)
 
@@ -250,6 +236,42 @@ export class Bike {
     const gy = surface.height(this.x, this.z)
     this.y += (gy - this.y) * Math.min(1, dt * 14)
     this.sync(dt)
+  }
+
+  // collision: circles along the bike; slide along walls, lose speed into them
+  private step(dt: number, nfx: number, nfz: number, col: Collision) {
+    this.x += this.vx * dt
+    this.z += this.vz * dt
+    // three overlapping circles, so a wall corner can't slip in between them
+    const front = { x: this.x + nfx * 0.55, z: this.z + nfz * 0.55 }
+    const mid = { x: this.x, z: this.z }
+    const back = { x: this.x - nfx * 0.5, z: this.z - nfz * 0.5 }
+    const f0x = front.x, f0z = front.z, b0x = back.x, b0z = back.z
+    col.resolve(front, 0.36)
+    col.resolve(mid, 0.34)
+    col.resolve(back, 0.32)
+    // the largest push wins along each axis, so one circle in a wall isn't averaged away by the others
+    const pick = (...v: number[]) => v.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0)
+    const px = pick(front.x - f0x, mid.x - this.x, back.x - b0x), pz = pick(front.z - f0z, mid.z - this.z, back.z - b0z)
+    const pl = Math.hypot(px, pz)
+    if (pl < 1e-5) return
+    this.x += px
+    this.z += pz
+    const nx = px / pl, nz = pz / pl
+    const vn = this.vx * nx + this.vz * nz
+    if (vn < 0) {
+      this.vx -= nx * vn
+      this.vz -= nz * vn
+      const loss = Math.min(0.6, -vn * 0.06)
+      this.vx *= 1 - loss
+      this.vz *= 1 - loss
+      this.bump = Math.min(1, this.bump + -vn * 0.15)
+    }
+  }
+
+  // the middle of a handlebar grip in world space (side 1 = left, -1 = right)
+  grip(side: number, out: THREE.Vector3) {
+    return this.steerG.localToWorld(out.set(side * 0.345, 0.24, -0.04))
   }
 
   private sync(dt: number) {

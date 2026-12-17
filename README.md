@@ -25,7 +25,7 @@ downloads, which are kept outside this repository in `../assets-raw/`:
 | `node scripts/fetch-assets.mjs` | ambientCG, Google Fonts repository | `../assets-raw/textures`, `../assets-raw/fonts` |
 | `node scripts/build-assets.mjs` | `../assets-raw` | `public/tex/world.jpg`, `public/fonts` |
 | `node scripts/build-map.mjs saddar` | `../assets-raw/osm/saddar.json` (OpenStreetMap, saved 17 Dec 2026) | `public/maps/saddar.json` |
-| `node scripts/build-characters.mjs` | `../assets-raw/quaternius-men` | `public/characters/*.glb` |
+| `node scripts/build-characters.mjs` | `../assets-raw/quaternius-men` (downloaded by hand from quaternius.com: "Ultimate Modular Men", CC0) | `public/characters/*.glb` |
 | `node scripts/build-sounds.mjs` (needs ffmpeg) | `../assets-raw/sounds` | `public/sounds/*.wav` |
 
 The map script drops every name from the OpenStreetMap data.

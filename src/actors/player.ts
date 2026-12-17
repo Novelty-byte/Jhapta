@@ -13,6 +13,14 @@ const RADIUS = 0.3
 const WALK_CLIP = 1.25
 const RUN_CLIP = 4.2
 
+// wrist target relative to the grip centre, and how far the fingers close (tuned by eye)
+const GRIP_UP = 0.02
+const GRIP_BACK = 0.085
+const GRIP_CURL = 0.9
+const _g = new THREE.Vector3()
+const _d = new THREE.Vector3()
+const _up = new THREE.Vector3(0, 1, 0)
+
 export type PlayerState = 'walk' | 'mount' | 'ride' | 'dismount'
 
 export class Player {
@@ -23,6 +31,7 @@ export class Player {
   heading = 0
   vx = 0
   vz = 0
+  private sp = 0 // walking speed
   private shadow: THREE.Mesh
   private t = 0 // progress of getting on or off
   private from = new THREE.Vector3()
@@ -115,7 +124,7 @@ export class Player {
         this.z = p.z
         this.y = surface.height(p.x, p.z)
         this.heading = this.bike.heading
-        this.vx = this.vz = 0
+        this.vx = this.vz = this.sp = 0
         this.avatar.root.removeFromParent()
         this.bike.root.parent!.add(this.avatar.root)
         this.state = 'walk'
@@ -131,7 +140,16 @@ export class Player {
     }
 
     a.update(dt)
-    if (this.state === 'ride' || this.state === 'dismount') a.riderPose(this.bike.steer)
+    if (this.state === 'ride' || this.state === 'dismount') {
+      a.riderPose(this.bike.steer)
+      // hands on the grips (they move with the handlebar)
+      for (const [s, side] of [['L', 1], ['R', -1]] as const) {
+        this.bike.grip(side, _g)
+        _g.addScaledVector(_up, GRIP_UP).addScaledVector(this.bike.backDir(_d), GRIP_BACK)
+        a.reach(s, _g)
+        a.grip(s, GRIP_CURL)
+      }
+    }
     if (this.state === 'walk' || this.state === 'mount') {
       a.root.position.set(this.x, this.y, this.z)
       a.root.rotation.y = this.heading
@@ -151,9 +169,10 @@ export class Player {
     if (dl > 0) { dx /= dl; dz /= dl }
     const top = (input.run ? RUN : WALK) * (input.touch && !input.run ? Math.max(0.35, mag) : 1)
     const want = mag > 0.08 ? top : 0
-    const k = Math.min(1, dt * (want > 0 ? 8 : 10))
-    this.vx += (dx * want - this.vx) * k
-    this.vz += (dz * want - this.vz) * k
+    // speed eases, direction follows the stick at once, so reversing doesn't stop first
+    this.sp += (want - this.sp) * Math.min(1, dt * (want > this.sp ? 8 : 10))
+    if (dl > 0) { this.vx = dx * this.sp; this.vz = dz * this.sp }
+    else { const v = Math.hypot(this.vx, this.vz) || 1; this.vx *= this.sp / v; this.vz *= this.sp / v }
     this.x += this.vx * dt
     this.z += this.vz * dt
     const p = { x: this.x, z: this.z }
@@ -169,7 +188,7 @@ export class Player {
     if (sp > 0.2) {
       let d = Math.atan2(this.vx, this.vz) - this.heading
       d = Math.atan2(Math.sin(d), Math.cos(d))
-      this.heading += d * Math.min(1, dt * 12)
+      this.heading += d * Math.min(1, dt * 16)
     }
     const a = this.avatar
     if (sp < 0.15) a.play('Idle', 0.25)

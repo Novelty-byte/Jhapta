@@ -26,6 +26,7 @@ export class FollowCam {
       // ease in behind the direction of travel (faster on the bike)
       let d = heading - this.yaw
       d = Math.atan2(Math.sin(d), Math.cos(d))
+      if (!riding && Math.abs(d) > 1) d = 0
       this.yaw += d * Math.min(1, dt * (riding ? 2.6 : 1.4) * Math.min(1, Math.abs(speed) / 3))
     }
     const wantDist = riding ? 4.6 + Math.min(1.6, Math.abs(speed) * 0.09) : 3.6
