@@ -4,10 +4,11 @@ import { loadMap, type MapData } from './mapdata'
 import { loadWorldTextures } from './textures'
 import { buildGround, buildApron } from './ground'
 import { buildBuildings } from './buildings'
-import { buildEmpress } from './empress'
+import { siteEmpress, empressModel } from './empress'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { buildBlockers } from './blockers'
 import { bakeGroundLight } from './lightmap'
-import { createWorldMaterial, createDecalMaterial } from './material'
+import { createWorldMaterial, createDecalMaterial, createModelMaterial } from './material'
 import { createSignAtlas } from './signs'
 import type { Atmosphere } from './atmosphere'
 import { Collision } from './collision'
@@ -38,7 +39,9 @@ const NEAR = 170 // weeds, rubbish, pots
 // Builds Saddar: one merged mesh per 100 m tile for ground, buildings and props (one draw call each),
 // one per tile for signs, plus the Empress Market clock faces and the bare ground beyond the map.
 export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphere, opts: WorldOptions): Promise<World> {
-  const [map, textures] = await Promise.all([loadMap('saddar'), loadWorldTextures(renderer, opts.textureSize)])
+  const [map, textures, market, marketLight] = await Promise.all([loadMap('saddar'), loadWorldTextures(renderer, opts.textureSize),
+    new GLTFLoader().loadAsync('/models/empress.glb'), new THREE.TextureLoader().loadAsync('/models/empress_light.png')])
+  marketLight.flipY = false // glTF texture coordinates
   const T = map.tile
   const tiles = (store: Map<string, GeoBuilder>) => (x: number, z: number) => {
     const k = `${Math.floor(x / T)},${Math.floor(z / T)}`
@@ -54,7 +57,7 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
   const nearTile = tiles(nearB)
 
   buildGround(map, worldTile)
-  const empress = buildEmpress(map, worldTile)
+  const empress = siteEmpress(map)
   const footprints = buildBuildings(map, worldTile, tiles(decalB), tiles(facadeB), nearTile, empress?.centre ?? [0, 0])
   if (empress) footprints.push(...empress.footprints)
 
@@ -95,7 +98,10 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
   for (const [k, b] of nearB) add(b.build(), worldMat, k, NEAR)
   for (const [k, b] of decalB) add(b.build(true), decalMat, k, MID)
   add(buildApron(map).build(), worldMat)
-  if (empress) add(empress.faces.build(true), createDecalMaterial(empress.clockTexture, light, map.ext))
+  if (empress) {
+    const sky = atmo.zenith.clone().lerp(atmo.horizon, 0.4), aniso = renderer.capabilities.getMaxAnisotropy()
+    group.add(empressModel(market, empress, (src) => createModelMaterial(src, marketLight, light, map.ext, sky, aniso)))
+  }
 
   return { group, map, tower: empress?.tower ?? null, fontReady: atlas.ready, collision, surface, material: worldMat,
     update(eye) {

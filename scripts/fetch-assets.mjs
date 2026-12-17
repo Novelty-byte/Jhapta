@@ -1,5 +1,5 @@
 // Downloads raw assets into ../assets-raw (kept out of the repository).
-// Textures: ambientCG (CC0). Font: Noto Nastaliq Urdu (SIL OFL 1.1). Sounds: BigSoundBank (CC0).
+// Textures: ambientCG and Poly Haven (CC0). Font: Noto Nastaliq Urdu (SIL OFL 1.1). Sounds: BigSoundBank (CC0).
 // Characters (Quaternius "Ultimate Modular Men", CC0) are a manual download: see scripts/build-characters.mjs.
 // Run: node scripts/fetch-assets.mjs
 import { mkdir, writeFile, access } from 'node:fs/promises'
@@ -48,4 +48,15 @@ for (const id of ['0281', '0603']) {
   if (await exists(out)) continue
   await writeFile(out, await get(`https://bigsoundbank.com/UPLOAD/mp3/${id}.mp3`))
   console.log('sound', id)
+}
+
+// Empress Market textures (scripts/blender/empress.py): Poly Haven (CC0), diffuse and OpenGL normal maps.
+await mkdir(new URL('polyhaven/', RAW), { recursive: true })
+for (const [id, res] of [['sandstone_blocks_08', '2k'], ['worn_corrugated_iron', '1k'], ['rusty_metal_sheet', '1k']]) {
+  for (const map of ['diff', 'nor_gl']) {
+    const out = new URL(`polyhaven/${id}_${map}_${res}.jpg`, RAW)
+    if (await exists(out)) continue
+    await writeFile(out, await get(`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/${res}/${id}/${id}_${map}_${res}.jpg`))
+    console.log('texture', id, map)
+  }
 }

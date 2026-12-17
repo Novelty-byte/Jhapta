@@ -13,12 +13,16 @@ const RADIUS = 0.3
 const WALK_CLIP = 1.25
 const RUN_CLIP = 4.2
 
-// wrist target relative to the grip centre, and how far the fingers close (tuned by eye)
-const GRIP_UP = 0.02
-const GRIP_BACK = 0.085
+// hands on the grips (tuned by eye): the knuckles KNUCKLE_UP above and KNUCKLE_FWD in front of the bar's
+// centre, the back of the hand sloping HAND_DOWN below level, the fingers closed by GRIP_CURL
+const KNUCKLE_UP = 0.028
+const KNUCKLE_FWD = 0.015
+const HAND_DOWN = 0.45
 const GRIP_CURL = 0.9
 const _g = new THREE.Vector3()
+const _o = new THREE.Vector3()
 const _d = new THREE.Vector3()
+const _in = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
 
 export type PlayerState = 'walk' | 'mount' | 'ride' | 'dismount'
@@ -145,9 +149,11 @@ export class Player {
       // hands on the grips (they move with the handlebar)
       for (const [s, side] of [['L', 1], ['R', -1]] as const) {
         this.bike.grip(side, _g)
-        _g.addScaledVector(_up, GRIP_UP).addScaledVector(this.bike.backDir(_d), GRIP_BACK)
-        a.reach(s, _g)
-        a.grip(s, GRIP_CURL)
+        _in.subVectors(this.bike.grip(-side, _o), _g).normalize() // along the bar, towards the middle
+        this.bike.backDir(_d).multiplyScalar(-Math.cos(HAND_DOWN)).addScaledVector(_up, -Math.sin(HAND_DOWN))
+        _d.addScaledVector(_in, -_d.dot(_in)).normalize()
+        _g.addScaledVector(_up, KNUCKLE_UP).addScaledVector(this.bike.backDir(_o), -KNUCKLE_FWD)
+        a.gripBar(s, _g, _d, _in, GRIP_CURL)
       }
     }
     if (this.state === 'walk' || this.state === 'mount') {

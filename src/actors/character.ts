@@ -25,6 +25,7 @@ const _ac = new THREE.Vector3()
 const _at = new THREE.Vector3()
 const _ax0 = new THREE.Vector3()
 const _ax1 = new THREE.Vector3()
+const _t = new THREE.Vector3()
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v))
 const X = new THREE.Vector3(1, 0, 0)
 const Z = new THREE.Vector3(0, 0, 1)
@@ -136,9 +137,27 @@ export class Avatar {
     if (_ax1.lengthSq() > 0.5) this.turnWorld(ua, _ax1, ac_at0)
   }
 
-  // Fingers closed round a bar that runs across the character (root frame X).
-  grip(s: 'L' | 'R', curl: number) {
-    for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) this.turn(`${f}${i}${s}`, X, curl)
+  // Hand round a bar (world space): the middle knuckle on knuckle, the back of the hand along dir (wrist to
+  // knuckles), the knuckles lined up along the bar with the index towards inward, the fingers closed by curl.
+  // (Index1, Middle1, Pinky1 and Thumb1 are the palm bones; they all start at the wrist.)
+  gripBar(s: 'L' | 'R', knuckle: THREE.Vector3, dir: THREE.Vector3, inward: THREE.Vector3, curl: number) {
+    const wr = this.bones.get(`Wrist${s}`), k = this.bones.get(`Middle2${s}`), ik = this.bones.get(`Index2${s}`), pk = this.bones.get(`Pinky2${s}`)
+    if (!wr || !k || !ik || !pk) return
+    const palm = wr.getWorldPosition(_a).distanceTo(k.getWorldPosition(_b))
+    this.reach(s, _t.copy(knuckle).addScaledVector(dir, -palm))
+    // swing the hand onto dir
+    wr.getWorldPosition(_a)
+    _ab.subVectors(k.getWorldPosition(_b), _a).normalize()
+    _ax0.crossVectors(_ab, dir)
+    if (_ax0.lengthSq() > 1e-8) this.turnWorld(wr, _ax0.normalize(), Math.acos(clamp1(_ab.dot(dir))))
+    // twist it about dir until the knuckles run along the bar
+    _ac.subVectors(ik.getWorldPosition(_a), pk.getWorldPosition(_b))
+    _ac.addScaledVector(dir, -_ac.dot(dir)).normalize()
+    _at.copy(inward).addScaledVector(dir, -inward.dot(dir)).normalize()
+    _ax1.crossVectors(_ac, _at)
+    this.turnWorld(wr, dir, Math.atan2(_ax1.dot(dir), _ac.dot(_at)))
+    // close the fingers (not the palm bones)
+    for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 2; i <= 4; i++) this.turn(`${f}${i}${s}`, X, curl)
     this.turn(`Thumb2${s}`, X, curl * 0.6)
     this.turn(`Thumb3${s}`, X, curl * 0.6)
   }

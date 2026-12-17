@@ -277,6 +277,36 @@ export function createWorldMaterial(o: WorldMaterialOptions) {
   return mat
 }
 
+// Material for models built in Blender (Empress Market): their textures, plus a light map baked on the
+// second UV set (red: sunlight reaching the surface, green: sky light) and the street shadows of other buildings.
+export function createModelMaterial(src: THREE.MeshStandardMaterial, bake: THREE.Texture, light: THREE.Texture, rect: Rect, skyReflection: THREE.Color, anisotropy: number) {
+  const mat = new THREE.MeshLambertMaterial({ name: src.name, color: src.color, map: src.map, normalMap: src.normalMap, aoMap: bake })
+  mat.normalScale.copy(src.normalScale)
+  bake.channel = 1
+  for (const t of [src.map, src.normalMap]) if (t) t.anisotropy = anisotropy
+  if (src.name === 'EM_Trim') mat.color.multiplyScalar(1.08) // mouldings a touch paler than the walls
+  const glass = src.name === 'EM_Glass'
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.tLight = { value: light }
+    shader.uniforms.uLightRect = { value: lightRect(rect) }
+    shader.uniforms.uSkyRefl = { value: skyReflection }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSkyRefl;\n' + COMMON)
+      .replace('#include <aomap_fragment>', `
+        vec2 baked = texture2D(aoMap, vAoMapUv).rg;
+        vec4 gl = groundLight(vWPos.xz + vWNrm.xz * 0.7);
+        reflectedLight.directDiffuse *= baked.r * mix(gl.r, 1.0, smoothstep(0.8, 9.0, vWPos.y)) * mix(0.8, 1.0, baked.g);
+        reflectedLight.indirectDiffuse *= baked.g * mix(0.75, 1.0, gl.g);
+        ${glass ? `float fres = pow(1.0 - max(dot(normalize(cameraPosition - vWPos), normalize(vWNrm)), 0.0), 3.0);
+        reflectedLight.indirectDiffuse += uSkyRefl * (0.04 + 0.3 * fres) * baked.g;` : ''}`)
+  }
+  mat.customProgramCacheKey = () => 'jhapta-model' + (glass ? '-glass' : '')
+  return mat
+}
+
 // Textured material (signs, clock faces) that still takes the baked street shadows.
 export function createDecalMaterial(map: THREE.Texture, light: THREE.Texture, rect: Rect) {
   const mat = new THREE.MeshLambertMaterial({ map })
