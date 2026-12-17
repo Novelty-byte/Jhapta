@@ -3,7 +3,7 @@ import { MapControls } from 'three/addons/controls/MapControls.js'
 import './style.css'
 import { AFTERNOON, applyAtmosphere, createSky, patchFog } from './world/atmosphere'
 import { createSkyline } from './world/skyline'
-import { createSaddar } from './world/world'
+import { createSaddar, type World } from './world/world'
 
 // Phase 1: Saddar to look at. MapControls stand in for the player until phase 2.
 // ?view=top (from above, light haze) or ?view=street (eye level at Empress Market); ?debug=1 shows fps.
@@ -27,9 +27,18 @@ const skyline = createSkyline(atmo.horizon)
 scene.add(sky, skyline)
 
 const status = document.querySelector<HTMLElement>('#status')!
-const world = await createSaddar(renderer, atmo, { textureSize: phone ? 256 : 512, lightPpm: 0.8 })
+let world: World
+try {
+  world = await createSaddar(renderer, atmo, { textureSize: phone ? 256 : 512, lightPpm: 0.8 })
+} catch (err) {
+  console.error('Saddar failed to load', err)
+  status.innerHTML = 'Saddar load nahi hua. <small>(Saddar failed to load.)</small><button type="button">Dobara try karein <small>(Try again)</small></button>'
+  status.classList.add('error')
+  status.querySelector('button')!.addEventListener('click', () => location.reload())
+  throw err
+}
 scene.add(world.group)
-world.fontReady.then(() => status.remove())
+status.remove()
 
 const controls = new MapControls(camera, renderer.domElement)
 controls.enableDamping = true

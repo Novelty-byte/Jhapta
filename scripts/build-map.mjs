@@ -27,7 +27,15 @@ const AREAS = {
 
 const name = process.argv[2] || 'saddar'
 const A = AREAS[name]
-const osm = JSON.parse(await readFile(new URL(`../../assets-raw/osm/${name}.json`, import.meta.url), 'utf8'))
+// The raw download lives outside the repository (assets-raw/osm, saved 17 Dec 2026 from the Overpass API).
+// The committed output in public/maps is what the game uses; rebuilding needs that raw file.
+const rawUrl = new URL(`../../assets-raw/osm/${name}.json`, import.meta.url)
+const osm = JSON.parse(
+  await readFile(rawUrl, 'utf8').catch(() => {
+    console.error(`Missing ${rawUrl.pathname}: the raw OpenStreetMap file is kept outside the repository. public/maps/${name}.json is the committed result.`)
+    process.exit(1)
+  }),
+)
 
 // ---- projection (local equirectangular, metres) ----
 const lat0 = (A.origin[0] * Math.PI) / 180

@@ -37,6 +37,27 @@ body {
   letter-spacing: 0.04em;
 }
 
+#status small {
+  display: block;
+  opacity: 0.7;
+  font-size: 12px;
+}
+
+#status.error {
+  text-align: center;
+}
+
+#status button {
+  display: block;
+  margin: 14px auto 0;
+  padding: 10px 18px;
+  border: 1px solid rgba(243, 230, 207, 0.5);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  color: inherit;
+  font: inherit;
+}
+
 #credit {
   position: fixed;
   right: 8px;

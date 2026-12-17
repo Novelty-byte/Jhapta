@@ -17,7 +17,9 @@ const LAYERS = 10
 
 // Loads public/tex/world.jpg (layers stacked vertically) into one texture array.
 export async function loadWorldTextures(renderer: THREE.WebGLRenderer, size: number): Promise<THREE.DataArrayTexture> {
-  const blob = await (await fetch('/tex/world.jpg')).blob()
+  const res = await fetch('/tex/world.jpg')
+  if (!res.ok) throw new Error(`textures: ${res.status}`)
+  const blob = await res.blob()
   const img = await createImageBitmap(blob)
   const src = img.width
   const canvas = document.createElement('canvas')
