@@ -5,6 +5,7 @@ body {
   overflow: hidden;
   background: #2a1f1a;
   overscroll-behavior: none;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 #scene {
@@ -12,4 +13,48 @@ body {
   width: 100vw;
   height: 100dvh;
   touch-action: none;
+}
+
+/* Colour grade and vignette as a CSS overlay, not a full-screen render pass (plan section 12). */
+#grade {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(30, 18, 8, 0.38) 100%),
+    linear-gradient(180deg, rgba(255, 196, 120, 0.06), rgba(120, 70, 30, 0.08));
+  mix-blend-mode: multiply;
+}
+
+#status {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  color: #f3e6cf;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+#credit {
+  position: fixed;
+  right: 8px;
+  bottom: 6px;
+  margin: 0;
+  color: rgba(255, 248, 235, 0.75);
+  font-size: 11px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+#debug {
+  position: fixed;
+  left: 8px;
+  top: 8px;
+  padding: 4px 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+  border-radius: 4px;
 }
