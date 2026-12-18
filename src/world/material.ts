@@ -47,6 +47,128 @@ vec3 palette(float h) {
   return h < 0.2 ? vec3(0.34, 0.42, 0.5) : h < 0.4 ? vec3(0.32, 0.44, 0.33) : h < 0.55 ? vec3(0.55, 0.22, 0.18)
        : h < 0.7 ? vec3(0.62, 0.6, 0.55) : h < 0.85 ? vec3(0.7, 0.55, 0.3) : vec3(0.45, 0.4, 0.5);
 }
+// --- Interiors seen through openings ("interior mapping"): each opening ray-traces a box room behind
+// the wall, so shelves, floors and ceilings shift with the view like real rooms.
+const vec3 SHOP_LIGHT = vec3(0.48, 0.45, 0.38);
+const vec3 ROOM_LIGHT = vec3(0.17, 0.16, 0.14);
+// The view ray in wall space: x along the wall (u), y up, z out of the wall.
+vec3 wallRay() {
+  vec3 n = normalize(vWNrm);
+  vec3 v = vWPos - cameraPosition;
+  vec3 r = normalize(vec3(dot(v.xz, vec2(-n.z, n.x)), v.y, dot(v.xz, n.xz)));
+  r.x = abs(r.x) < 1e-4 ? 1e-4 : r.x;
+  r.y = abs(r.y) < 1e-4 ? 1e-4 : r.y;
+  r.z = min(r.z, -1e-3);
+  return r;
+}
+// Where a ray from p leaves the room rx × ry × [-depth, 0]: xyz the point, w the face
+// (0 back wall, 1 side wall, 2 floor, 3 ceiling).
+vec4 roomExit(vec3 p, vec3 r, vec2 rx, vec2 ry, float depth) {
+  float tb = (-depth - p.z) / r.z;
+  float ts = ((r.x > 0.0 ? rx.y : rx.x) - p.x) / r.x;
+  float tf = ((r.y > 0.0 ? ry.y : ry.x) - p.y) / r.y;
+  float t = min(tb, min(ts, tf));
+  return vec4(p + r * t, t == tb ? 0.0 : t == ts ? 1.0 : r.y > 0.0 ? 3.0 : 2.0);
+}
+// Distance along r into the box b0..b1, or -1 if the ray misses it; n is the face it enters.
+float boxEntry(vec3 p, vec3 r, vec3 b0, vec3 b1, out vec3 n) {
+  vec3 t0 = (b0 - p) / r, t1 = (b1 - p) / r;
+  vec3 tn = min(t0, t1), tx = max(t0, t1);
+  float a = max(max(tn.x, tn.y), tn.z), b = min(min(tx.x, tx.y), tx.z);
+  n = a == tn.x ? vec3(-sign(r.x), 0.0, 0.0) : a == tn.y ? vec3(0.0, -sign(r.y), 0.0) : vec3(0.0, 0.0, -sign(r.z));
+  return a < b && a > 0.0 ? a : -1.0;
+}
+// Stock on shelves (q: metres along the wall and up). kind: below 0.4 a grocer's packets and tins,
+// below 0.65 bolts of cloth, below 0.85 steel pots and pans, otherwise shoe boxes.
+vec3 shelves(vec2 q, float seed, float kind) {
+  vec3 back = vec3(0.36, 0.33, 0.29);
+  bool cloth = kind > 0.4 && kind < 0.65;
+  float rowH = cloth ? 0.6 : 0.45;
+  float sy = q.y - 0.35;
+  if (sy < 0.0) return vec3(0.3, 0.24, 0.18); // plinth under the bottom shelf
+  float row = floor(sy / rowH);
+  float fy = sy - row * rowH;
+  if (row > (cloth ? 3.0 : 4.0)) return back * 1.2;
+  if (fy < 0.035) return vec3(0.55, 0.45, 0.33); // shelf edge
+  float cw = kind < 0.4 ? 0.11 : cloth ? 0.24 : kind < 0.85 ? 0.2 : 0.3;
+  float sx = q.x / cw + row * 0.37;
+  float cell = floor(sx);
+  float fx = sx - cell;
+  float h = hash12(vec2(cell, row) + seed * 37.0);
+  float ih = cloth ? rowH - 0.06 : (0.14 + 0.24 * h) * (kind >= 0.85 ? 0.7 : 1.0);
+  float iy = (fy - 0.035) / ih;
+  if (h < 0.1 || iy > 1.0 || fx < 0.05 || fx > 0.95) return back * 0.5;
+  vec3 c = palette(fract(h * 7.7));
+  if (cloth) c = mix(c, vec3(0.8, 0.2, 0.25) * (0.5 + h), 0.4) * (0.85 + 0.15 * sin(iy * 40.0 * h));
+  else if (kind < 0.4) c = mix(c * 1.3, vec3(0.92, 0.88, 0.8), 0.55 * step(0.35, iy) * step(iy, 0.6));
+  else if (kind < 0.85) c = mix(vec3(0.62, 0.63, 0.65), c, 0.15) * (0.7 + 0.6 * pow(abs(sin(fx * 3.14159)), 4.0));
+  else c = mix(vec3(0.72, 0.64, 0.5), c, 0.3);
+  return c * (0.7 + 0.35 * sin(fx * 3.14159));
+}
+// The inside of an open shop behind a bay (bay-local x from 0 to bw): the light that comes out of it.
+vec3 shopInside(vec3 p, vec3 r, float bw, float hb, float seed) {
+  float depth = 3.4 + 2.2 * fract(hb * 5.3);
+  vec2 rx = vec2(0.3, bw - 0.3), ry = vec2(0.12, 3.3);
+  vec4 hit = roomExit(p, r, rx, ry, depth);
+  float kind = fract(hb * 17.3);
+  // a counter across part of the front, glass-fronted with stock inside
+  float cw = (bw - 0.6) * (0.4 + 0.3 * fract(hb * 3.1));
+  bool left = fract(hb * 11.0) < 0.5;
+  vec3 b0 = vec3(left ? rx.x : rx.y - cw, ry.x, -1.45), b1 = vec3(left ? rx.x + cw : rx.y, 1.0, -0.9);
+  vec3 cn;
+  float tc = boxEntry(p, r, b0, b1, cn);
+  vec3 q = hit.xyz;
+  vec3 c = vec3(0.0);
+  // a grocer hangs strings of snack packets across the top of the opening
+  vec3 hp = p + r * ((-0.25 - p.z) / r.z);
+  float col = floor(hp.x / 0.1);
+  float hs = hash12(vec2(col, seed * 13.0 + hb));
+  float n = 2.0 + floor(hs * 4.0);
+  bool hanging = kind < 0.4 && hs > 0.3 && hp.x > rx.x && hp.x < rx.y && hp.y < 2.85 && hp.y > 2.85 - n * 0.13 && abs(fract(hp.x / 0.1) - 0.5) < 0.4;
+  float k = floor((2.85 - hp.y) / 0.13);
+  vec3 hang = palette(fract(hs * 5.0 + k * 0.37)) * 1.5 * (0.8 + 0.4 * band(fract((2.85 - hp.y) / 0.13), 0.2, 0.45, 0.05));
+  if (tc > 0.0 && tc < distance(hit.xyz, p)) {
+    q = p + r * tc;
+    if (cn.y > 0.5) c = vec3(0.36, 0.3, 0.25);
+    else if (cn.z > 0.5) c = shelves(vec2(q.x * 1.6, q.y * 1.6 + 0.2), seed + 3.0, kind) * 0.6 + vec3(0.04);
+    else c = vec3(0.3, 0.23, 0.17);
+  } else if (hit.w < 0.5) c = shelves(q.xy, seed, kind);
+  else if (hit.w < 1.5) c = shelves(vec2(-q.z + (q.x > bw * 0.5 ? 5.0 : 0.0), q.y), seed, kind);
+  else if (hit.w < 2.5) {
+    vec2 t = floor(q.xz / 0.4);
+    c = mix(vec3(0.42, 0.4, 0.36), vec3(0.3, 0.28, 0.26), mod(t.x + t.y, 2.0)) * (0.75 + 0.25 * hash12(t + seed)) * (0.8 + 0.2 * vnoise(q.xz * 3.0));
+  } else {
+    c = vec3(0.55, 0.53, 0.5);
+    float tube = band(q.x, bw * 0.5 - 0.035, bw * 0.5 + 0.035, 0.01) * band(-q.z, depth * 0.3, depth * 0.3 + 1.2, 0.01);
+    c = mix(c, vec3(6.0, 5.8, 5.2), tube);
+  }
+  // lit from the front and the tube light: the back and the corners fall into shade; some shops are dimmer
+  float edge = min(min(q.x - rx.x, rx.y - q.x), min(q.y - ry.x, ry.y - q.y));
+  float dim = 0.65 + 0.55 * fract(hb * 29.0);
+  vec3 inside = c * (1.0 - 0.5 * clamp(-q.z / depth, 0.0, 1.0)) * (0.55 + 0.45 * smoothstep(0.0, 0.5, edge)) * dim;
+  return hanging ? hang * dim : inside;
+}
+// A room behind a window (p on the glass: window-local x, storey-local y): its colour.
+vec3 roomInside(vec3 p, vec3 r, vec2 rx, float hw) {
+  vec4 hit = roomExit(p, r, rx, vec2(0.0, 3.0), 3.8);
+  vec3 q = hit.xyz;
+  vec3 paint = mix(vec3(0.78, 0.76, 0.7), palette(fract(hw * 23.0)) * 1.3, 0.45);
+  vec3 c;
+  if (hit.w < 0.5) {
+    c = paint;
+    float cx = mix(rx.x, rx.y, fract(hw * 31.0)); // a wardrobe against the back wall
+    c = mix(c, vec3(0.32, 0.24, 0.18), band(q.x, cx - 0.5, cx + 0.5, 0.01) * band(q.y, 0.0, 2.0, 0.01) * step(0.5, fract(hw * 13.0)));
+  } else if (hit.w < 1.5) c = paint * 0.85;
+  else if (hit.w < 2.5) c = vec3(0.42, 0.38, 0.34);
+  else {
+    c = vec3(0.86, 0.85, 0.82);
+    vec2 f = vec2(q.x - (rx.x + rx.y) * 0.5, q.z + 1.9); // ceiling fan
+    float a = atan(f.y, f.x), d = length(f);
+    c = mix(c, vec3(0.25), clamp(step(d, 0.65) * step(0.08, d) * step(0.75, cos(3.0 * a)) + step(d, 0.1), 0.0, 1.0));
+  }
+  float edge = min(min(q.x - rx.x, rx.y - q.x), min(q.y, 3.0 - q.y));
+  return c * (0.6 + 0.4 * smoothstep(0.0, 0.6, edge)) * (1.0 - 0.35 * clamp(-q.z / 3.8, 0.0, 1.0));
+}
 `
 
 // The surface function: writes albedo, extra light (glass, lit shop interiors), sun shadow and ambient occlusion.
@@ -103,7 +225,7 @@ if (style < 0.5) {
   vec3 wallCol = albedo;
 
   if (style > 2.5 && style < 4.5 && wlen > 2.4) {
-    // upper floors: windows in bays
+    // upper floors: recessed windows in bays, with rooms behind them
     float wp = 2.7 + fract(seed * 7.3) * 1.3;
     float nw = floor(wlen / wp);
     float lu = u - (wlen - nw * wp) * 0.5;
@@ -119,24 +241,48 @@ if (style < 0.5) {
     float win = inX * band(fy, 0.85, 2.3, fw) * inRow;
     float frame = band(wx, wx0 - 0.08, wx0 + ww + 0.08, fw) * band(fy, 0.77, 2.38, fw) * inRow - win;
     float hw = hash12(vec2(seed * 31.0 + wi, fi * 7.0 + seed * 3.0));
-    vec3 V = normalize(cameraPosition - vWPos);
-    float fres = pow(1.0 - max(dot(V, vWNrm), 0.0), 3.0);
-    vec3 wc; vec3 wg = vec3(0.0);
-    if (hw < 0.45) {
-      wc = vec3(0.045, 0.05, 0.055);
-      wg = uSkyRefl * (0.06 + 0.3 * fres);
-      float bars = band(fract((wx - wx0) / 0.13), 0.0, 0.18, fw / 0.13) * band(fy, 0.85, 2.3, fw);
-      wc = mix(wc, vec3(0.08, 0.075, 0.07), bars); wg *= 1.0 - bars;
-    } else if (hw < 0.65) {
-      wc = palette(fract(hw * 13.0)) * 0.35;
-      wg = uSkyRefl * (0.03 + 0.2 * fres);
-    } else if (hw < 0.8) {
-      wc = palette(fract(hw * 7.0)) * (0.55 + 0.25 * band(fract((wx - wx0) / 0.16), 0.08, 0.16, fw / 0.16));
-    } else if (hw < 0.9) {
-      wc = vec3(0.03, 0.028, 0.026);
-    } else {
-      wc = vec3(0.06, 0.065, 0.07);
-      wg = uSkyRefl * (0.08 + 0.35 * fres);
+    vec3 wc = vec3(0.05, 0.05, 0.055);
+    vec3 wg = vec3(0.0);
+    if (win > 0.0 && detail > 0.0) {
+      vec3 r = wallRay();
+      float fres = pow(1.0 - max(dot(normalize(cameraPosition - vWPos), normalize(vWNrm)), 0.0), 3.0);
+      vec3 p = vec3(wx, fy, 0.0);
+      // iron grille just inside the opening on some windows
+      vec2 gq = p.xy + r.xy * (-0.03 / r.z);
+      float bars = hw < 0.45 ? max(band(fract((gq.x - wx0) / 0.12), 0.0, 0.16, 0.03), max(band(gq.y, 1.3, 1.34, 0.004), band(gq.y, 1.8, 1.84, 0.004))) : 0.0;
+      // the reveal (sides, sill and head of the opening), 0.14 m deep
+      vec4 rv = roomExit(p, r, vec2(wx0, wx0 + ww), vec2(0.85, 2.3), 0.14);
+      if (rv.w > 0.5) {
+        wc = wallCol * (rv.w > 2.5 ? 0.5 : rv.w > 1.5 ? 1.05 : 0.72);
+      } else {
+        vec2 g = rv.xy;
+        float gx = (g.x - wx0) / ww, gy = (g.y - 0.85) / 1.45;
+        // the frame: outer frame, where the two casements meet, and the fanlight bar
+        float fr = 1.0 - band(gx, 0.035, 0.965, 0.01) * band(gy, 0.04, 0.96, 0.01);
+        fr = max(fr, max(band(gx, 0.49, 0.51, 0.005), band(gy, 0.72, 0.75, 0.005)));
+        vec3 frameCol = hw < 0.6 ? vec3(0.62, 0.6, 0.55) : vec3(0.36, 0.26, 0.18);
+        vec2 rx = vec2(wx0 - 0.9, wx0 + ww + 0.9);
+        if (hw > 0.6 && hw < 0.78) {
+          // closed wooden shutters with louvres
+          wc = palette(fract(hw * 7.0)) * (0.55 + 0.25 * band(fract(g.y / 0.08), 0.1, 0.6, 0.05));
+        } else if (hw > 0.45 && hw <= 0.6) {
+          // a curtain drawn across part of the glass
+          float cover = step(gx, 0.25 + 0.6 * fract(hw * 9.0));
+          vec3 cur = palette(fract(hw * 13.0)) * (0.75 + 0.25 * sin(gx * 60.0));
+          vec3 room = roomInside(vec3(g, -0.14), r, rx, hw);
+          wc = mix(vec3(0.02), cur * 0.6, cover);
+          wg = mix(room * ROOM_LIGHT + uSkyRefl * (0.03 + 0.25 * fres), cur * 0.12, cover);
+        } else {
+          vec3 room = roomInside(vec3(g, -0.14), r, rx, hw);
+          float lit = step(0.9, fract(hw * 41.0)); // a few rooms with the tube light on
+          wc = vec3(0.02);
+          wg = room * ROOM_LIGHT * (1.0 + 2.5 * lit) + uSkyRefl * (0.05 + 0.35 * fres);
+        }
+        wc = mix(wc, frameCol, fr);
+        wg *= 1.0 - fr;
+      }
+      wc = mix(wc, vec3(0.08, 0.075, 0.07), bars);
+      wg *= 1.0 - bars;
     }
     float shade = band(wx, wx0 - 0.25, wx0 + ww + 0.25, fw) * band(fy, 2.38, 2.55, fw) * inRow;
     float under = band(wx, wx0 - 0.25, wx0 + ww + 0.25, fw) * smoothstep(1.95, 2.38, fy) * step(fy, 2.38) * inRow;
@@ -147,6 +293,10 @@ if (style < 0.5) {
     c *= 1.0 - 0.35 * under;
     c = mix(c, vec3(0.7, 0.68, 0.64) * 0.9, shade);
     c = mix(c, vec3(0.55, 0.53, 0.5) * (0.7 + 0.3 * hw), frame);
+    // the sill: a ledge under the window, its top catching the light, its shadow on the wall below
+    float sillX = band(wx, wx0 - 0.11, wx0 + ww + 0.11, fw) * inRow;
+    c = mix(c, vec3(0.7, 0.68, 0.64) * (0.8 + 0.2 * wallCol), sillX * band(fy, 0.78, 0.85, fw));
+    c *= 1.0 - 0.35 * sillX * smoothstep(0.6, 0.78, fy) * step(fy, 0.78);
     c = mix(c, wc, win);
     c *= 1.0 - 0.18 * band(fy, 3.08, 3.2, fw) * step(4.05, y);
     vec3 avg = wallCol * 0.72;
@@ -155,7 +305,7 @@ if (style < 0.5) {
   }
 
   if (style > 3.5 && style < 4.5 && y < 4.1) {
-    // ground floor shops: pillars, shutters (open or closed), slab edge
+    // ground floor shops: pillars between bays; open shops show their insides, closed ones a rolling shutter
     float bw0 = 3.0 + fract(seed * 13.7) * 1.6;
     float nb = max(1.0, floor(wlen / bw0));
     float bw = wlen / nb;
@@ -166,20 +316,15 @@ if (style < 0.5) {
     vec3 c = wallCol;
     vec3 sg = vec3(0.0);
     if (hb > 0.38) {
-      // open shop: dark interior, goods on shelves, a tube light
-      // shelves of goods: narrow items in rows, gaps between them, shelf edges catching the light
-      vec2 cell = vec2(floor(fx / 0.14), floor(y / 0.55));
-      float h2 = hash12(cell + bi * 17.0 + seed * 5.0);
-      vec3 goods = palette(h2) * (0.16 + 0.22 * hash12(cell + 3.1)) * step(0.25, h2);
-      goods *= band(fract(fx / 0.14), 0.1, 0.9, fw / 0.14) * band(fract(y / 0.55), 0.1, 0.85, fw / 0.55);
-      vec3 inside = vec3(0.05, 0.042, 0.036) + goods * step(0.45, y) * step(y, 2.5);
-      inside = mix(inside, vec3(0.3, 0.26, 0.21), band(fract(y / 0.55) * 0.55, 0.0, 0.035, fw) * step(0.45, y) * step(y, 2.5));
-      inside *= 0.7 + 0.5 * smoothstep(0.2, 2.6, y);
-      float tube = band(fx, bw * 0.5 - 0.6, bw * 0.5 + 0.6, fw) * band(y, 2.62, 2.7, fw);
-      sg = vec3(1.0, 0.92, 0.75) * (tube * 1.4 + 0.035 * (1.0 - tube));
+      vec3 inside = vec3(0.1, 0.085, 0.07); // what an open shop averages to from far away
+      if (open > 0.0 && detail > 0.0) inside = mix(inside, shopInside(vec3(fx, y, 0.0), wallRay(), bw, hb, seed), detail);
+      sg = inside * SHOP_LIGHT;
+      // the rolled-up shutter at the top of the opening
       float shutterTop = band(y, 2.68, 2.9, fw);
-      inside = mix(inside, textureGrad(tArr, vec3(vec2(y, fx) / 1.3, 9.0), vec2(dWx.y, dWx.x) / 1.3, vec2(dWy.y, dWy.x) / 1.3).rgb * 0.5, shutterTop);
-      c = mix(c, inside, open);
+      vec3 roll = textureGrad(tArr, vec3(vec2(y, fx) / 1.3, 9.0), vec2(dWx.y, dWx.x) / 1.3, vec2(dWy.y, dWy.x) / 1.3).rgb * 0.5;
+      c = mix(c, vec3(0.015), open);
+      c = mix(c, roll, open * shutterTop);
+      sg *= 1.0 - shutterTop;
     } else {
       // closed rolling shutter: horizontal ribs, paint and rust
       vec3 cor = textureGrad(tArr, vec3(vec2(y, fx) / 1.3, 9.0), vec2(dWx.y, dWx.x) / 1.3, vec2(dWy.y, dWy.x) / 1.3).rgb;
@@ -195,7 +340,7 @@ if (style < 0.5) {
     c = mix(c, vec3(0.58, 0.56, 0.52), slab);
     c *= 1.0 - 0.3 * smoothstep(3.4, 3.92, y) * step(y, 3.92);
     albedo = mix(wallCol * 0.6, c, detail);
-    glow += sg * open * detail;
+    glow += sg * open;
   }
 
   if (style > 4.5) {

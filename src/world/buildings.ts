@@ -4,7 +4,8 @@ import { LAYER } from './textures'
 import { AC_UV, DARK_UV, PLAIN_UV, SIGN_COUNT, signUv, type UvRect } from './signs'
 import type { MapData } from './mapdata'
 import type { Footprint } from './lightmap'
-import { pot, tuft } from './details'
+import { pot, tuft, tank, crates, sacks } from './details'
+import type { Surface } from './surface'
 
 export const GROUND_FLOOR = 4
 export const FLOOR = 3.2
@@ -35,7 +36,7 @@ function wallBox(dec: GeoBuilder, a: [number, number], dir: [number, number], nr
   dec.box(_m, w, h, d, WHITE, [0, 0, 0, 0], uvFaces(front, other))
 }
 
-export function buildBuildings(map: MapData, worldTile: (x: number, z: number) => GeoBuilder, decalTile: (x: number, z: number) => GeoBuilder, facadeTile: (x: number, z: number) => GeoBuilder, nearTile: (x: number, z: number) => GeoBuilder, empressCentre: [number, number]) {
+export function buildBuildings(map: MapData, worldTile: (x: number, z: number) => GeoBuilder, decalTile: (x: number, z: number) => GeoBuilder, facadeTile: (x: number, z: number) => GeoBuilder, nearTile: (x: number, z: number) => GeoBuilder, empressCentre: [number, number], surface: Surface) {
   const footprints: Footprint[] = []
   for (const b of map.buildings) {
     const ring: [number, number][] = []
@@ -55,6 +56,7 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     const layer = colonial ? LAYER.stone : WALL_LAYERS[Math.floor(rnd() * WALL_LAYERS.length)]
     const tint = colonial ? STONE : PAINT[Math.floor(rnd() * PAINT.length)]
     const shops = new Set(b.e)
+    const rnd2 = rng(fract(seed * 7.77 + 0.123)) // trim, tanks and stock: their own stream, so the rest stays put
     footprints.push({ ring, height: top })
 
     for (let i = 0; i < n; i++) {
@@ -95,6 +97,8 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
             if (rnd() < 0.14) wallBox(dec, a, dir, nrm, margin + (w + 0.5) * wp, GROUND_FLOOR + f * FLOOR + 0.18, 0.82, 0.56, 0.3, 0.02, AC_UV, PLAIN_UV)
       }
       if (style === STYLE.shops && len >= 3) facade(fac, near, a, dir, nrm, len, b.f, top, seed, layer, tint, rnd)
+      if (!colonial && (style === STYLE.windows || style === STYLE.shops) && len >= 2.4) trim(fac, a, dir, nrm, len, b.f, top, seed, layer, tint, i % 2 ? 0.002 : 0)
+      if (style === STYLE.shops && len >= 3) stock(near, a, dir, nrm, len, seed, surface, rnd2)
     }
 
     // weeds along the roof edge of some buildings
@@ -112,9 +116,24 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     const outer = ring.map(([x, z]) => new THREE.Vector2(x, z))
     geo.polygon(outer, [], top - 0.02, ROOF, [LAYER.concrete, STYLE.roof, seed, 0])
     // stair room on some roofs
-    if (b.f >= 3 && rnd() < 0.55 && insideRing(cx, cz, ring)) {
+    const stair = b.f >= 3 && rnd() < 0.55 && insideRing(cx, cz, ring)
+    if (stair) {
       _m.makeRotationY(rnd() * Math.PI).setPosition(cx, top - 0.02, cz)
       geo.box(_m, 2.6, 2.6, 2.4, tint, [layer, STYLE.wall, seed, 2.6])
+      if (!b.x && rnd2() < 0.4) tank(fac, cx, top + 2.38, cz, rnd2)
+    }
+    // black plastic water tanks on most roofs
+    if (!b.x && b.f >= 2) {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity
+      for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+      const count = rnd2() < 0.72 ? (rnd2() < 0.45 ? 2 : 1) : 0
+      for (let t = 0, tries = 0; t < count && tries < 10; tries++) {
+        const px = x0 + 1.3 + rnd2() * Math.max(0, x1 - x0 - 2.6), pz = z0 + 1.3 + rnd2() * Math.max(0, z1 - z0 - 2.6)
+        if (stair && Math.hypot(px - cx, pz - cz) < 2.6) continue
+        if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([sx, sz]) => insideRing(px + sx, pz + sz, ring))) continue
+        tank(fac, px, top - 0.02, pz, rnd2)
+        t++
+      }
     }
   }
   return footprints
@@ -190,6 +209,46 @@ function facade(geo: GeoBuilder, near: GeoBuilder, a: [number, number], dir: [nu
     if (rnd() < 0.5) {
       const sy = GROUND_FLOOR + rnd() * (top - GROUND_FLOOR - 1.5)
       tuft(near, a[0] + dir[0] * (pu + (pu < 1 ? 0.25 : -0.25)) + nrm[0] * 0.05, sy, a[1] + dir[1] * (pu + (pu < 1 ? 0.25 : -0.25)) + nrm[1] * 0.05, 0.55 + rnd() * 0.4, rnd, [nrm[0] * 0.9, nrm[1] * 0.9])
+    }
+  }
+}
+
+// A cornice under the parapet and coping along its top (the wall shader draws the window sills).
+// lift keeps the overlapping ends of neighbouring walls' cornices from fighting.
+function trim(geo: GeoBuilder, a: [number, number], dir: [number, number], nrm: [number, number], len: number, floors: number, top: number, seed: number, layer: number, tint: THREE.Color, lift: number) {
+  const info: [number, number, number, number] = [layer, STYLE.prop, seed, len]
+  const ledge = LEDGE.clone().lerp(tint, 0.35)
+  if (floors >= 2) wallPiece(geo, a, dir, nrm, len / 2, top - PARAPET - 0.22 + lift, len + 0.3, 0.22, 0.3, 0, ledge, info)
+  wallPiece(geo, a, dir, nrm, len / 2, top - 0.02 + lift, len + 0.12, 0.08, 0.08, 0, ledge, info)
+}
+
+// The wall shader's hash (material.ts hash12) in single precision, so stock goes out only in front of
+// the shops the shader draws open.
+const f32 = Math.fround
+const fr32 = (v: number) => f32(v - Math.floor(v))
+function hash12(x: number, y: number) {
+  const k = f32(0.1031), c = f32(33.33)
+  let px = fr32(f32(f32(x) * k)), py = fr32(f32(f32(y) * k)), pz = px
+  const d = f32(f32(f32(px * f32(py + c)) + f32(py * f32(pz + c))) + f32(pz * f32(px + c)))
+  px = f32(px + d); py = f32(py + d); pz = f32(pz + d)
+  return fr32(f32(f32(px + py) * pz))
+}
+
+// Crates of fruit and vegetables or sacks of grain on the footpath outside some open shops.
+function stock(near: GeoBuilder, a: [number, number], dir: [number, number], nrm: [number, number], len: number, seed: number, surface: Surface, rnd: () => number) {
+  const bw0 = 3.0 + fract(seed * 13.7) * 1.6
+  const nb = Math.max(1, Math.floor(len / bw0))
+  const bw = len / nb
+  for (let k = 0; k < nb; k++) {
+    if (hash12(f32(f32(seed) * 97), k) <= 0.38 || rnd() > 0.4) continue
+    const items = 1 + Math.floor(rnd() * 3)
+    for (let i = 0; i < items; i++) {
+      const u = k * bw + 0.5 + rnd() * Math.max(0, bw - 1.0)
+      const out = 0.35 + rnd() * 0.45
+      const x = a[0] + dir[0] * u + nrm[0] * out, z = a[1] + dir[1] * u + nrm[1] * out
+      const y = surface.height(x, z)
+      if (rnd() < 0.6) crates(near, x, y, z, Math.atan2(-dir[1], dir[0]), rnd)
+      else sacks(near, x, y, z, rnd)
     }
   }
 }

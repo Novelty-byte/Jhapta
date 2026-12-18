@@ -130,3 +130,45 @@ export function heap(geo: GeoBuilder, x: number, y: number, z: number, rnd: () =
   }
   litter(geo, x, y, z, R * 1.5, 10, rnd)
 }
+
+const TANK_GEO = new THREE.CylinderGeometry(0.92, 1, 1, 8, 1, true) // unit radius and height, centred; no caps
+const TANK_TOP = new THREE.CircleGeometry(0.92, 8).rotateX(-Math.PI / 2).translate(0, 0.5, 0)
+const TANK = [0x1b1c1e, 0x1b1c1e, 0x1f2022, 0x2c5c8a, 0xd8d4c8].map((c) => new THREE.Color(c))
+const STAND = new THREE.Color(0x8d8a84)
+const CRATE = new THREE.Color(0xc49a66)
+const PRODUCE = [0xd8452b, 0xe8a33a, 0x7a9a3a, 0xc8c040, 0x9a3a5a, 0xe0d0a0].map((c) => new THREE.Color(c))
+const SACK = [0xd9ccb0, 0xc8b48c, 0xe6e0d2, 0x6d8a5a].map((c) => new THREE.Color(c))
+
+// A plastic water tank on a roof, on a concrete block or a tall steel stand.
+export function tank(geo: GeoBuilder, x: number, y: number, z: number, rnd: () => number) {
+  const r = 0.5 + rnd() * 0.25, h = 1.0 + rnd() * 0.5
+  const stand = rnd() < 0.5 ? 0.25 : 0.6 + rnd() * 0.8
+  const ry = rnd() * Math.PI
+  geo.box(place(x, y, z, 0, ry, 0, 1, 1, 1), r * 2 + 0.2, stand, r * 2 + 0.2, STAND, [LAYER.concrete, STYLE.prop, rnd(), 1], undefined, 1 << 5)
+  const col = TANK[Math.floor(rnd() * TANK.length)]
+  const m = place(x, y + stand + h / 2, z, 0, ry, 0, r, h, r)
+  geo.geometry(TANK_GEO, m, col, SOLID(rnd()))
+  geo.geometry(TANK_TOP, m, col.clone().multiplyScalar(0.85), SOLID(rnd()))
+}
+
+// Goods set out in front of a shop: a stack of fruit and vegetable crates, or a few sacks of grain.
+export function crates(geo: GeoBuilder, x: number, y: number, z: number, ry: number, rnd: () => number) {
+  const n = 1 + Math.floor(rnd() * 2)
+  for (let i = 0; i < n; i++) {
+    const m = place(x, y + i * 0.28, z, 0, ry + (rnd() - 0.5) * 0.15, 0, 1, 1, 1)
+    geo.box(m, 0.55, 0.27, 0.38, CRATE.clone().multiplyScalar(0.8 + rnd() * 0.3), [LAYER.concrete, STYLE.prop, rnd(), 0.55], undefined, 1 << 5)
+  }
+  const col = PRODUCE[Math.floor(rnd() * PRODUCE.length)]
+  for (let i = 0; i < 6; i++) {
+    const px = x + (rnd() - 0.5) * 0.4, pz = z + (rnd() - 0.5) * 0.24
+    geo.geometry(LUMP_GEO, place(px, y + n * 0.28 - 0.02, pz, rnd(), rnd() * 6, rnd(), 0.1, 0.08, 0.1), col.clone().multiplyScalar(0.8 + rnd() * 0.35), SOLID(rnd()))
+  }
+}
+
+export function sacks(geo: GeoBuilder, x: number, y: number, z: number, rnd: () => number) {
+  const n = 2 + Math.floor(rnd() * 3)
+  for (let i = 0; i < n; i++) {
+    const px = x + (rnd() - 0.5) * 0.6, pz = z + (rnd() - 0.5) * 0.3
+    geo.geometry(LUMP_GEO, place(px, y + 0.22, pz, (rnd() - 0.5) * 0.3, rnd() * 6, (rnd() - 0.5) * 0.3, 0.24, 0.28, 0.2), SACK[Math.floor(rnd() * SACK.length)].clone().multiplyScalar(0.85 + rnd() * 0.2), SOLID(rnd()))
+  }
+}

@@ -58,12 +58,12 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
 
   buildGround(map, worldTile)
   const empress = siteEmpress(map)
-  const footprints = buildBuildings(map, worldTile, tiles(decalB), tiles(facadeB), nearTile, empress?.centre ?? [0, 0])
+  const surface = new Surface(map)
+  const footprints = buildBuildings(map, worldTile, tiles(decalB), tiles(facadeB), nearTile, empress?.centre ?? [0, 0], surface)
   if (empress) footprints.push(...empress.footprints)
 
   // collision: every building outline, a line across each blocked exit, and the edge of the playable box
   const collision = new Collision()
-  const surface = new Surface(map)
   for (const f of footprints) collision.addRing(f.ring)
   for (const b of buildBlockers(map, worldTile)) {
     const cx = b.x + b.dx * 2.5, cz = b.z + b.dz * 2.5
