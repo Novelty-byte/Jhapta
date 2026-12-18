@@ -72,8 +72,9 @@ export class Minimap {
     this.ctx = this.el.getContext('2d')!
   }
 
-  // x, z: player; yaw: camera yaw; heading: player heading; metresAcross: zoom; bike: bike position or null.
-  draw(x: number, z: number, yaw: number, heading: number, metresAcross: number, bike: [number, number] | null) {
+  // x, z: player; yaw: camera yaw; heading: player heading; metresAcross: zoom; bike: bike position or null;
+  // goal: the mission marker or null (both stay on the rim when out of range).
+  draw(x: number, z: number, yaw: number, heading: number, metresAcross: number, bike: [number, number] | null, goal: [number, number] | null = null) {
     const css = this.el.clientWidth
     const px = Math.round(css * Math.min(devicePixelRatio, 2))
     if (px !== this.size) {
@@ -98,19 +99,21 @@ export class Minimap {
       const cr = Math.cos(rot), sr = Math.sin(rot)
       return [S / 2 + dx * cr - dy * sr, S / 2 + dx * sr + dy * cr]
     }
-    if (bike) {
-      let [bx, by] = toScreen(bike[0], bike[1])
+    const dot = (p: [number, number], fill: string, stroke: string, r: number) => {
+      let [bx, by] = toScreen(p[0], p[1])
       const dx = bx - S / 2, dy = by - S / 2
       const d = Math.hypot(dx, dy), lim = S / 2 - S * 0.07
       if (d > lim) { bx = S / 2 + (dx / d) * lim; by = S / 2 + (dy / d) * lim }
-      c.fillStyle = '#4fb3d9'
-      c.strokeStyle = '#0d2a36'
+      c.fillStyle = fill
+      c.strokeStyle = stroke
       c.lineWidth = S * 0.012
       c.beginPath()
-      c.arc(bx, by, S * 0.035, 0, Math.PI * 2)
+      c.arc(bx, by, S * r, 0, Math.PI * 2)
       c.fill()
       c.stroke()
     }
+    if (bike) dot(bike, '#4fb3d9', '#0d2a36', 0.035)
+    if (goal) dot(goal, '#f2b64a', '#3a2408', 0.045)
     // player arrow
     c.save()
     c.translate(S / 2, S / 2)

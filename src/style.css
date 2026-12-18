@@ -208,3 +208,354 @@ body {
     top: calc(max(12px, env(safe-area-inset-top)) + 122px);
   }
 }
+
+/* Phase 3: missions, captions, story scenes, menu */
+[hidden] {
+  display: none !important;
+}
+
+body.cinema #hud,
+body.cinema #touch,
+body.cinema #minimap,
+body.cinema #mission-hud {
+  display: none;
+}
+
+#mission-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #f3e6cf;
+  font: 600 15px/1.3 system-ui, sans-serif;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+#mission-hud small,
+#captions small,
+#menu small {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+#mission-hud .menu-btn {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  top: max(12px, env(safe-area-inset-top));
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid rgba(243, 230, 207, 0.6);
+  background: rgba(20, 16, 12, 0.5);
+  color: #f3e6cf;
+  font-size: 20px;
+  pointer-events: auto;
+}
+
+#mission-hud .objective {
+  position: absolute;
+  left: calc(max(12px, env(safe-area-inset-left)) + 56px);
+  top: max(12px, env(safe-area-inset-top));
+  max-width: min(46vw, 440px);
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid #e9c46a;
+  border-radius: 0 6px 6px 0;
+  background: rgba(20, 16, 12, 0.55);
+}
+
+#mission-hud .heat {
+  position: absolute;
+  left: 50%;
+  top: max(12px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: rgba(20, 16, 12, 0.5);
+}
+
+#mission-hud .heat svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: rgba(243, 230, 207, 0.35);
+  stroke-width: 1.5;
+}
+
+#mission-hud .heat svg.on {
+  fill: #e0392b;
+  stroke: #ffd6cf;
+  animation: siren 0.5s steps(1) infinite;
+}
+
+#mission-hud .heat svg.on:nth-child(2) {
+  animation-delay: 0.25s;
+}
+
+#mission-hud .heat.losing svg.on {
+  animation-duration: 0.22s;
+  opacity: 0.75;
+}
+
+@keyframes siren {
+  50% {
+    fill: #2f6bff;
+    stroke: #d2e0ff;
+  }
+}
+
+#mission-hud .banner {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translateX(-50%);
+  padding: 10px 26px;
+  border-radius: 6px;
+  background: rgba(20, 16, 12, 0.7);
+  font-size: 30px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#mission-hud .banner.good {
+  color: #f2c14e;
+}
+
+#mission-hud .banner.bad {
+  color: #ff7a66;
+}
+
+#mission-hud .banner small {
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: #f3e6cf;
+}
+
+/* typed captions */
+#captions {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+  color: #f8efdc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+#captions .cap {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(86vw, 720px);
+  text-align: center;
+}
+
+#captions .cap p {
+  margin: 0;
+  font: 600 19px/1.35 system-ui, sans-serif;
+}
+
+#captions .cap small {
+  margin-top: 4px;
+  font-size: 14px;
+  font-style: italic;
+}
+
+#captions .cap b {
+  display: block;
+  margin-bottom: 2px;
+  font: 700 13px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+#captions .context {
+  top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+}
+
+#captions .context p {
+  letter-spacing: 0.04em;
+}
+
+#captions .say {
+  bottom: max(26vh, 190px);
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgba(14, 11, 8, 0.5);
+}
+
+#captions .title {
+  top: 20%;
+}
+
+#captions .title p {
+  font: 800 28px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  color: #f2c14e;
+}
+
+#captions .title small {
+  font-style: normal;
+  font-size: 15px;
+}
+
+#captions.cinema .context {
+  top: 2.5vh;
+}
+
+#captions.cinema .say {
+  bottom: 2vh;
+  background: none;
+}
+
+/* letterbox for story scenes */
+#letterbox {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  touch-action: none;
+}
+
+#letterbox .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 15vh;
+  min-height: 76px;
+  background: #000;
+  transition: transform 0.6s ease;
+}
+
+#letterbox .top {
+  top: 0;
+  transform: translateY(-100%);
+}
+
+#letterbox .bottom {
+  bottom: 0;
+  transform: translateY(100%);
+}
+
+#letterbox.on .bar {
+  transform: none;
+}
+
+#letterbox .skip {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  top: max(10px, env(safe-area-inset-top));
+  z-index: 22;
+  padding: 6px 14px;
+  border: 1px solid rgba(243, 230, 207, 0.5);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.4);
+  color: #f3e6cf;
+  font: 600 13px system-ui, sans-serif;
+}
+
+/* chapter menu */
+#menu {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 40%, rgba(30, 20, 12, 0.55), rgba(10, 7, 4, 0.85));
+  color: #f3e6cf;
+  font: 600 16px/1.3 system-ui, sans-serif;
+}
+
+#menu .panel {
+  width: min(88vw, 380px);
+  max-height: 92dvh;
+  overflow-y: auto;
+  text-align: center;
+}
+
+#menu h1 {
+  margin: 0;
+  font: 900 46px/1 system-ui, sans-serif;
+  letter-spacing: 0.22em;
+  color: #f2c14e;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+#menu h2 {
+  margin: 10px 0 16px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+#menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+#menu ul button,
+#menu .close {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid rgba(243, 230, 207, 0.35);
+  border-left: 3px solid #e9c46a;
+  border-radius: 6px;
+  background: rgba(20, 16, 12, 0.6);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#menu ul button:hover,
+#menu ul button:focus-visible {
+  background: rgba(233, 196, 106, 0.18);
+  outline: none;
+}
+
+#menu .tick {
+  color: #8fd18a;
+}
+
+#menu .close {
+  margin-top: 12px;
+  border-left-color: rgba(243, 230, 207, 0.35);
+  text-align: center;
+}
+
+#menu .osm {
+  margin: 14px 0 0;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+@media (max-width: 700px), (max-height: 500px) {
+  #captions .cap p {
+    font-size: 16px;
+  }
+  #captions .title p {
+    font-size: 21px;
+  }
+  #captions .say {
+    bottom: 170px;
+  }
+  #mission-hud .objective {
+    font-size: 13px;
+    max-width: 40vw;
+  }
+  #mission-hud .banner {
+    font-size: 22px;
+  }
+  #mission-hud .heat {
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    top: calc(max(12px, env(safe-area-inset-top)) + 150px);
+    transform: none;
+  }
+}

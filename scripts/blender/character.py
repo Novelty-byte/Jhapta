@@ -51,6 +51,17 @@ CHARACTERS = {
         recolor={'male_casualsuit01': (0.62, 0.55, 0.38)},  # denim shirt and jeans to uniform khaki
         skin_size=1024,
     ),
+    'abbu': dict(  # Shani's father, about 60, in a hospital bed (scene 1); a sheet hides his legs
+        phenotype=dict(gender=1.0, age=0.8, muscle=0.3, weight=0.4, proportions=0.45, height=0.5, cupsize=0.5, firmness=0.5,
+                       race=dict(caucasian=0.75, african=0.15, asian=0.10)),
+        skin='old_caucasian_male.mhmat', skin_tint=(0.76, 0.64, 0.56),
+        eyes='high-poly.mhclo', eye_texture='brown_eye.png',
+        eyebrows='eyebrow011.mhclo', eyelashes='eyelashes01.mhclo', hair='short02.mhclo', hair_recolor=(0.6, 0.59, 0.57),  # grey
+        teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
+        clothes=['male_casualsuit06.mhclo'],
+        recolor={'male_casualsuit06': (0.6, 0.7, 0.72)},  # white T-shirt dyed hospital-gown blue-green
+        skin_size=1024,
+    ),
 }
 
 # Quaternius bone -> game_engine bone. Quaternius finger bone 1 is the palm; game_engine's finger 01 is the first joint.

@@ -25,6 +25,26 @@ const _d = new THREE.Vector3()
 const _in = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
 
+// Sitting on a bike with the hands round the grips (they move with the handlebar). Call after avatar.update().
+export function ridePose(a: Avatar, bike: Bike) {
+  a.riderPose(bike.steer)
+  for (const [s, side] of [['L', 1], ['R', -1]] as const) {
+    bike.grip(side, _g)
+    _in.subVectors(bike.grip(-side, _o), _g).normalize() // along the bar, towards the middle
+    bike.backDir(_d).multiplyScalar(-Math.cos(HAND_DOWN)).addScaledVector(_up, -Math.sin(HAND_DOWN))
+    _d.addScaledVector(_in, -_d.dot(_in)).normalize()
+    _g.addScaledVector(_up, KNUCKLE_UP).addScaledVector(bike.backDir(_o), -KNUCKLE_FWD)
+    a.gripBar(s, _g, _d, _in, GRIP_CURL)
+  }
+}
+
+// Seats an avatar on a bike (it then moves with the bike).
+export function seatOn(a: Avatar, bike: Bike) {
+  bike.seat.add(a.root)
+  a.root.position.set(0, -a.hipsHeight + 0.08, 0)
+  a.root.rotation.set(0, 0, 0)
+}
+
 export type PlayerState = 'walk' | 'mount' | 'ride' | 'dismount'
 
 export class Player {
@@ -70,6 +90,32 @@ export class Player {
     this.heading = heading
   }
 
+  // For checkpoints: Shani on the bike, or standing with the bike parked on his right (left if that's a wall).
+  reset(x: number, z: number, heading: number, riding: boolean, surface: Surface, col: Collision) {
+    this.vx = this.vz = this.sp = 0
+    const a = this.avatar
+    if (riding) {
+      this.bike.place(x, z, heading, surface.height(x, z))
+      this.bike.ridden = true
+      seatOn(a, this.bike)
+      this.state = 'ride'
+      this.x = x
+      this.z = z
+      this.heading = heading
+      a.play('Idle', 0)
+      return
+    }
+    if (a.root.parent === this.bike.seat) this.bike.root.parent!.add(a.root)
+    this.bike.ridden = false
+    this.state = 'walk'
+    this.place(x, z, heading, surface)
+    const rx = -Math.cos(heading), rz = Math.sin(heading)
+    let bx = x + rx * 1.8, bz = z + rz * 1.8
+    if (col.inside(bx, bz) || col.ray(x, z, bx, bz) < 1) { bx = x - rx * 1.8; bz = z - rz * 1.8 }
+    this.bike.place(bx, bz, heading + 0.35, surface.height(bx, bz))
+    a.play('Idle', 0)
+  }
+
   update(dt: number, input: Input, camYaw: number, col: Collision, surface: Surface) {
     const a = this.avatar
     if (this.state === 'walk') {
@@ -106,9 +152,7 @@ export class Player {
       if (this.t >= 1) {
         this.state = 'ride'
         this.bike.ridden = true
-        this.bike.seat.add(a.root)
-        a.root.position.set(0, -a.hipsHeight + 0.08, 0)
-        a.root.rotation.set(0, 0, 0)
+        seatOn(a, this.bike)
         a.play('Idle', 0.1)
       }
     } else if (this.state === 'dismount') {
@@ -144,18 +188,7 @@ export class Player {
     }
 
     a.update(dt)
-    if (this.state === 'ride' || this.state === 'dismount') {
-      a.riderPose(this.bike.steer)
-      // hands on the grips (they move with the handlebar)
-      for (const [s, side] of [['L', 1], ['R', -1]] as const) {
-        this.bike.grip(side, _g)
-        _in.subVectors(this.bike.grip(-side, _o), _g).normalize() // along the bar, towards the middle
-        this.bike.backDir(_d).multiplyScalar(-Math.cos(HAND_DOWN)).addScaledVector(_up, -Math.sin(HAND_DOWN))
-        _d.addScaledVector(_in, -_d.dot(_in)).normalize()
-        _g.addScaledVector(_up, KNUCKLE_UP).addScaledVector(this.bike.backDir(_o), -KNUCKLE_FWD)
-        a.gripBar(s, _g, _d, _in, GRIP_CURL)
-      }
-    }
+    if (this.state === 'ride' || this.state === 'dismount') ridePose(a, this.bike)
     if (this.state === 'walk' || this.state === 'mount') {
       a.root.position.set(this.x, this.y, this.z)
       a.root.rotation.y = this.heading

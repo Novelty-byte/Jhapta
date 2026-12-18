@@ -42,6 +42,7 @@ const _ax1 = new THREE.Vector3()
 const _t = new THREE.Vector3()
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v))
 const X = new THREE.Vector3(1, 0, 0)
+const Y = new THREE.Vector3(0, 1, 0)
 const Z = new THREE.Vector3(0, 0, 1)
 const side = (s: 'L' | 'R') => (s === 'L' ? 'l' : 'r')
 
@@ -105,6 +106,10 @@ export class Avatar {
     next.reset().setEffectiveWeight(1).play()
     if (this.current) this.current.crossFadeTo(next, fade, false)
     this.current = next
+  }
+
+  bone(name: string) {
+    return this.bones.get(name)
   }
 
   setTimeScale(t: number) {
@@ -227,6 +232,28 @@ export class Avatar {
     for (const f of ['index', 'middle', 'ring', 'pinky']) for (let i = 1; i <= 3; i++) this.turn(`${f}_0${i}_${x}`, X, curl)
     this.turn(`thumb_02_${x}`, X, curl * 0.6)
     this.turn(`thumb_03_${x}`, X, curl * 0.6)
+  }
+
+  // Sitting on a stool or chair (story scenes), hands on the lap or forward on a table: set after update().
+  // Put the root at seat height minus hipsHeight.
+  sit(hands: 'lap' | 'table' = 'lap') {
+    for (const s of ['l', 'r']) {
+      const sd = s === 'l' ? 1 : -1
+      this.turn(`thigh_${s}`, X, -1.5)
+      this.turn(`thigh_${s}`, Z, sd * 0.12)
+      this.turn(`calf_${s}`, X, 1.45)
+      this.turn(`upperarm_${s}`, X, hands === 'lap' ? -0.45 : -0.75)
+      this.turn(`upperarm_${s}`, Z, sd * 0.12)
+      this.turn(`lowerarm_${s}`, X, hands === 'lap' ? -0.8 : -0.9)
+    }
+    this.turn('spine_02', X, hands === 'lap' ? 0.08 : 0.22)
+  }
+
+  // Turns the head (radians in the character's frame): yaw to its left is positive, pitch down is positive.
+  look(yaw: number, pitch = 0) {
+    this.turn('neck_01', Y, yaw * 0.4)
+    this.turn('head', Y, yaw * 0.6)
+    this.turn('head', X, pitch)
   }
 
   // Sitting on the bike, hands on the bars: set on top of the Idle clip after the mixer runs.

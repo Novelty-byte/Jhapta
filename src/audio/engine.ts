@@ -1,5 +1,7 @@
 // The bike's engine from two recorded loops (BigSoundBank, CC0): idle and a pull in gear.
 // Pitch and mix follow the engine revs; the browser only allows sound after the first tap or key.
+import { audio } from './audio'
+
 export class EngineSound {
   private ctx: AudioContext | null = null
   private buffers: Record<string, AudioBuffer> = {}
@@ -17,22 +19,15 @@ export class EngineSound {
         if (res.ok) this.raw[n] = await res.arrayBuffer()
       }),
     )
-    const unlock = () => {
-      this.unlock()
-      removeEventListener('pointerdown', unlock)
-      removeEventListener('keydown', unlock)
-    }
-    addEventListener('pointerdown', unlock)
-    addEventListener('keydown', unlock)
+    audio.ready((c) => this.unlock(c))
   }
 
-  private async unlock() {
-    if (this.ctx) return
-    this.ctx = new AudioContext()
-    this.master = this.ctx.createGain()
+  private async unlock(c: AudioContext) {
+    this.ctx = c
+    this.master = c.createGain()
     this.master.gain.value = 0.55
-    this.master.connect(this.ctx.destination)
-    for (const [n, data] of Object.entries(this.raw)) this.buffers[n] = await this.ctx.decodeAudioData(data)
+    this.master.connect(audio.sfx!)
+    for (const [n, data] of Object.entries(this.raw)) this.buffers[n] = await c.decodeAudioData(data)
   }
 
   private voice(name: string) {

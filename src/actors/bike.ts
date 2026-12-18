@@ -63,12 +63,12 @@ function wheel() {
   return g
 }
 
-function body() {
+function body(paint: THREE.Color) {
   const g = new GeoBuilder()
   const rz = -WHEELBASE / 2, fz = WHEELBASE / 2
   // frame: backbone from the steering head down under the tank to the swingarm pivot
-  rod(g, V(0, 0.86, fz - 0.18), V(0, 0.52, -0.05), 0.03, RED)
-  rod(g, V(0, 0.52, -0.05), V(0, 0.42, -0.18), 0.03, RED)
+  rod(g, V(0, 0.86, fz - 0.18), V(0, 0.52, -0.05), 0.03, paint)
+  rod(g, V(0, 0.52, -0.05), V(0, 0.42, -0.18), 0.03, paint)
   // swingarm and rear shocks
   for (const s of [-0.09, 0.09]) {
     rod(g, V(s, 0.36, -0.18), V(s, R_WHEEL, rz), 0.018, DARK)
@@ -80,12 +80,12 @@ function body() {
   for (let i = 0; i < 4; i++) boxAt(g, 0, 0.42 + i * 0.035, 0.2 - i * 0.012, 0.2, 0.018, 0.16, ENGINE, -0.55, metal(0.6))
   g.geometry(CYL, M(-0.13, 0.3, -0.02, 0, 0, Math.PI / 2, 0.11, 0.04, 0.11), CHROME, metal()) // side cover
   // tank, side covers, seat
-  g.geometry(SPHERE, M(0, 0.86, 0.24, 0.12, 0, 0, 0.15, 0.1, 0.25), RED, solid(0.5))
-  boxAt(g, 0, 0.72, -0.12, 0.2, 0.16, 0.18, RED)
+  g.geometry(SPHERE, M(0, 0.86, 0.24, 0.12, 0, 0, 0.15, 0.1, 0.25), paint, solid(0.5))
+  boxAt(g, 0, 0.72, -0.12, 0.2, 0.16, 0.18, paint)
   g.geometry(SPHERE, M(0, 0.79, -0.24, 0, 0, 0, 0.13, 0.055, 0.32), BLACK, solid(0.2)) // seat
   boxAt(g, 0, 0.72, -0.27, 0.22, 0.06, 0.56, DARK)
   // rear mudguard, carrier, tail light, number plate
-  boxAt(g, 0, 0.66, rz - 0.04, 0.13, 0.02, 0.42, RED, 0.35)
+  boxAt(g, 0, 0.66, rz - 0.04, 0.13, 0.02, 0.42, paint, 0.35)
   boxAt(g, 0, 0.78, -0.62, 0.24, 0.025, 0.34, DARK)
   boxAt(g, 0, 0.66, rz - 0.27, 0.11, 0.05, 0.05, REDLAMP)
   g.box(M(0, 0.47, rz - 0.3, -0.25), 0.26, 0.14, 0.01, PLATE, solid(0.9))
@@ -99,11 +99,11 @@ function body() {
   return g
 }
 
-function fork() {
+function fork(paint: THREE.Color) {
   // everything that turns with the handlebar, around the steering axis at the origin
   const g = new GeoBuilder()
   for (const s of [-0.075, 0.075]) rod(g, V(s, 0.1, 0.02), V(s, -0.55, 0.22), 0.022, CHROME, metal())
-  boxAt(g, 0, -0.26, 0.16, 0.12, 0.02, 0.38, RED, -0.25) // front mudguard
+  boxAt(g, 0, -0.26, 0.16, 0.12, 0.02, 0.38, paint, -0.25) // front mudguard
   g.geometry(CYL, M(0, 0.0, 0.16, Math.PI / 2, 0, 0, 0.085, 0.09, 0.085), CHROME, metal()) // headlight shell
   g.geometry(CYL, M(0, 0.0, 0.21, Math.PI / 2, 0, 0, 0.075, 0.01, 0.075), LAMP, solid(0.95))
   rod(g, V(-0.33, 0.24, -0.04), V(0.33, 0.24, -0.04), 0.012, CHROME, metal()) // handlebar
@@ -141,26 +141,43 @@ export class Bike {
   ridden = false
   bump = 0 // set on a wall hit, 0..1
 
-  constructor(material: THREE.Material) {
+  private beacon: THREE.Mesh[] = []
+
+  // paint: tank and mudguards; beacon: a red and blue flashing lamp on the carrier (police bikes, no insignia)
+  constructor(material: THREE.Material, paint = RED, beacon = false) {
     const add = (g: GeoBuilder, parent: THREE.Object3D) => {
       const mesh = new THREE.Mesh(g.build(), material)
       parent.add(mesh)
       return mesh
     }
     this.root.add(this.lean)
-    add(body(), this.lean)
+    add(body(paint), this.lean)
     this.rearW = add(wheel(), this.lean)
     this.rearW.position.set(0, R_WHEEL, -WHEELBASE / 2)
     // steering head (turns about the vertical; the fork tubes are drawn raked)
     this.steerG.position.set(0, 0.86, WHEELBASE / 2 - 0.2)
     this.lean.add(this.steerG)
-    add(fork(), this.steerG)
+    add(fork(paint), this.steerG)
     this.frontW = add(wheel(), this.steerG)
     this.frontW.position.set(0, R_WHEEL - 0.86, 0.2)
     this.seat.position.set(0, SEAT_Y, -0.2)
     this.lean.add(this.seat)
     this.shadow = blobShadow(0.55, 1.25)
     this.root.add(this.shadow)
+    if (beacon) {
+      const lamp = new THREE.BoxGeometry(0.07, 0.08, 0.07)
+      for (const [x, c] of [[0.07, 0xff2a1a], [-0.07, 0x2a6bff]] as const) {
+        const m = new THREE.Mesh(lamp, new THREE.MeshBasicMaterial({ color: c }))
+        m.position.set(x, 0.86, -0.7)
+        this.lean.add(m)
+        this.beacon.push(m)
+      }
+    }
+  }
+
+  // Flashes the beacon (t in seconds).
+  flash(t: number) {
+    this.beacon.forEach((m, i) => (m.visible = Math.floor(t * 5 + i) % 2 === 0))
   }
 
   place(x: number, z: number, heading: number, y = 0) {
