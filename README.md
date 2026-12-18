@@ -25,7 +25,8 @@ downloads, which are kept outside this repository in `../assets-raw/`:
 | `node scripts/fetch-assets.mjs` | ambientCG, Poly Haven, Google Fonts repository, BigSoundBank | `../assets-raw/textures`, `../assets-raw/polyhaven`, `../assets-raw/fonts`, `../assets-raw/sounds` |
 | `node scripts/build-assets.mjs` | `../assets-raw` | `public/tex/world.jpg`, `public/fonts` |
 | `node scripts/build-map.mjs saddar` | `../assets-raw/osm/saddar.json` (OpenStreetMap, saved 17 Dec 2026) | `public/maps/saddar.json` |
-| `node scripts/build-characters.mjs` | `../assets-raw/quaternius-men` (downloaded by hand from quaternius.com: "Ultimate Modular Men", CC0) | `public/characters/*.glb` |
+| `blender -b --factory-startup --python scripts/blender/character.py -- shani` (Blender 4.5 with MPFB and the MakeHuman packs, see `fetch-assets.mjs`) | MakeHuman assets, `../assets-raw/quaternius-men` for the animation clips (downloaded by hand from quaternius.com: "Ultimate Modular Men", CC0) | `../assets-raw/build/characters/*.glb` |
+| `node scripts/build-characters.mjs` | `../assets-raw/build/characters` | `public/characters/*.glb` |
 | `node scripts/build-sounds.mjs` (needs ffmpeg) | `../assets-raw/sounds` | `public/sounds/*.wav` |
 | `blender -b --factory-startup --python scripts/blender/empress.py` (Blender 4.5, a few minutes) | `../assets-raw/polyhaven` | `public/models/empress.glb`, `public/models/empress_light.png` |
 
@@ -37,5 +38,6 @@ The map script drops every name from the OpenStreetMap data.
 - Textures: ambientCG, CC0 (Asphalt031, Concrete036, Plaster007, PaintedPlaster016, Concrete034, Bricks084, PavingStones128, Ground103, Metal041B, CorrugatedSteel005).
 - Empress Market textures: Poly Haven, CC0 (sandstone_blocks_08, worn_corrugated_iron, rusty_metal_sheet). The model itself is built for this game in Blender from `scripts/blender/empress.py`.
 - Font: Noto Nastaliq Urdu, SIL Open Font License 1.1 (`public/fonts/OFL.txt`).
-- Characters: Quaternius Ultimate Modular Men, CC0.
+- Characters: built with MPFB (MakeHuman for Blender) from the MakeHuman system assets, CC0 (body, young_caucasian_male skin re-tinted, brown eyes, eyebrow009, eyelashes01, short04 hair, male_casualsuit03, shoes02, teeth and tongue), and the faceunits01 ARKit face shapes by Mika Suominen, CC0.
+- Character animation: Quaternius Ultimate Modular Men clips, CC0, retargeted onto the MakeHuman skeleton.
 - Sounds: BigSoundBank, CC0 (#281 "Motorcycle", #603 "75 cm3 Motorcycle Acceleration").

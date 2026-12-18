@@ -113,12 +113,7 @@ if (view === 'top' || view === 'street') {
   const { collision, surface } = world
   const input = new Input(canvas)
   const bike = new Bike(world.material)
-  const avatar = new Avatar(shani, {
-    LightBrown: 0x5d7480, // faded teal shirt
-    LightBlue: 0x34363b, // charcoal trousers
-    Red_Dark: 0x4a3324, // brown chappals
-    White: 0x7d6a55,
-  })
+  const avatar = new Avatar(shani)
   const player = new Player(avatar, bike, scene)
   const cats = new Cats(world.map, collision, surface)
   scene.add(cats.group)

@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 
-// Quaternius modular characters (CC0). All share one 62-bone skeleton, so clips from one file play on all.
+// People built in Blender with MPFB (scripts/blender/character.py): MakeHuman bodies on the game_engine
+// skeleton (pelvis, spine_01..03, upperarm_l, thigh_r, index_01_l ...), with the Quaternius clips retargeted
+// onto them and the 52 ARKit face shape keys (browInnerUp, eyeBlinkLeft, jawOpen, mouthSmileLeft ...).
 export interface CharacterAsset {
   scene: THREE.Object3D
   clips: THREE.AnimationClip[]
@@ -12,6 +14,18 @@ export async function loadCharacter(url: string): Promise<CharacterAsset> {
   const gltf = await new GLTFLoader().loadAsync(url)
   return { scene: gltf.scene, clips: gltf.animations }
 }
+
+// Faces for the story scenes: ARKit face unit weights. Anything not named eases back to 0.
+export const EXPRESSIONS = {
+  neutral: {},
+  smile: { mouthSmileLeft: 0.7, mouthSmileRight: 0.7, cheekSquintLeft: 0.35, cheekSquintRight: 0.35, eyeSquintLeft: 0.15, eyeSquintRight: 0.15 },
+  angry: { browDownLeft: 0.85, browDownRight: 0.85, noseSneerLeft: 0.35, noseSneerRight: 0.35, eyeSquintLeft: 0.35, eyeSquintRight: 0.35, mouthPressLeft: 0.5, mouthPressRight: 0.5, jawForward: 0.15 },
+  worried: { browInnerUp: 0.85, mouthFrownLeft: 0.35, mouthFrownRight: 0.35, mouthStretchLeft: 0.2, mouthStretchRight: 0.2 },
+  sad: { browInnerUp: 0.65, mouthFrownLeft: 0.6, mouthFrownRight: 0.6, eyeSquintLeft: 0.2, eyeSquintRight: 0.2, mouthLowerDownLeft: 0.15, mouthLowerDownRight: 0.15 },
+  shocked: { browInnerUp: 0.75, browOuterUpLeft: 0.7, browOuterUpRight: 0.7, eyeWideLeft: 0.8, eyeWideRight: 0.8, jawOpen: 0.35, mouthFunnel: 0.15 },
+  determined: { browDownLeft: 0.45, browDownRight: 0.45, mouthPressLeft: 0.55, mouthPressRight: 0.55, jawForward: 0.2, eyeSquintLeft: 0.2, eyeSquintRight: 0.2 },
+} satisfies Record<string, Record<string, number>>
+export type Expression = keyof typeof EXPRESSIONS
 
 const _pq = new THREE.Quaternion()
 const _aq = new THREE.Quaternion()
@@ -29,6 +43,7 @@ const _t = new THREE.Vector3()
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v))
 const X = new THREE.Vector3(1, 0, 0)
 const Z = new THREE.Vector3(0, 0, 1)
+const side = (s: 'L' | 'R') => (s === 'L' ? 'l' : 'r')
 
 export class Avatar {
   root = new THREE.Group() // feet at the origin, facing +Z
@@ -41,17 +56,30 @@ export class Avatar {
   // bones changed by a code pose this frame, with their values from the clip: the mixer only writes
   // a bone when its animated value changes, so poses are undone before each update
   private posed = new Map<THREE.Bone, THREE.Quaternion>()
+  // face: meshes with the ARKit shape keys, the weights wanted, blinking and talking
+  private faces: THREE.Mesh[] = []
+  private want: Record<string, number> = {}
+  private blinkIn = 1.5
+  private blinkT = -1
+  private talking = false
+  private time = 0
 
-  // colours: material name -> new colour (flat-colour materials, recoloured by name)
-  constructor(asset: CharacterAsset, colours: Record<string, number>, height = 1.72) {
+  constructor(asset: CharacterAsset, height = 1.74) {
     this.model = cloneSkinned(asset.scene)
     this.model.traverse((o) => {
       const m = o as THREE.SkinnedMesh
       if (m.isMesh) {
-        const src = m.material as THREE.MeshStandardMaterial
-        const c = colours[src.name] !== undefined ? new THREE.Color(colours[src.name]) : src.color.clone()
-        m.material = new THREE.MeshLambertMaterial({ color: c, name: src.name })
         m.frustumCulled = false
+        const mat = m.material as THREE.MeshStandardMaterial
+        if (mat.transparent) {
+          // hair cards, eyebrows, lashes and the eyes' cornea: alpha test instead of blending, so they sort
+          // with the body (the glTF loader turns depth writing off for blended materials: turn it back on)
+          mat.transparent = false
+          mat.depthWrite = true
+          mat.alphaTest = /hair|eyes/.test(mat.name) ? 0.5 : 0.3
+          mat.side = THREE.DoubleSide
+        }
+        if (m.morphTargetDictionary && Object.keys(m.morphTargetDictionary).length) this.faces.push(m)
       }
       if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone)
     })
@@ -62,7 +90,7 @@ export class Avatar {
     this.model.scale.setScalar(s)
     this.model.position.y = -box.min.y * s
     this.root.updateMatrixWorld(true)
-    const hips = this.bones.get('Hips')
+    const hips = this.bones.get('pelvis')
     if (hips) this.hipsHeight = hips.getWorldPosition(new THREE.Vector3()).y
 
     this.mixer = new THREE.AnimationMixer(this.model)
@@ -83,10 +111,49 @@ export class Avatar {
     if (this.current) this.current.timeScale = t
   }
 
+  // A named face (EXPRESSIONS) or any set of ARKit face unit weights; the face eases into it.
+  expression(e: Expression | Record<string, number>) {
+    this.want = typeof e === 'string' ? EXPRESSIONS[e] : e
+  }
+
+  // Moves the mouth as if speaking (for dialogue lines).
+  talk(on: boolean) {
+    this.talking = on
+  }
+
   update(dt: number) {
     for (const [b, q] of this.posed) b.quaternion.copy(q)
     this.posed.clear()
     this.mixer.update(dt)
+    this.updateFace(dt)
+  }
+
+  private updateFace(dt: number) {
+    this.time += dt
+    this.blinkIn -= dt
+    if (this.blinkIn < 0) {
+      this.blinkT = 0
+      this.blinkIn = 2 + Math.random() * 4
+    }
+    let blink = 0
+    if (this.blinkT >= 0) {
+      this.blinkT += dt
+      blink = Math.sin(Math.min(1, this.blinkT / 0.16) * Math.PI)
+      if (this.blinkT > 0.16) this.blinkT = -1
+    }
+    const t = this.time
+    const jaw = this.talking ? 0.08 + 0.22 * Math.abs(Math.sin(t * 11) * Math.sin(t * 3.7 + 1)) : 0
+    const k = Math.min(1, dt * 12)
+    for (const m of this.faces) {
+      const inf = m.morphTargetInfluences!
+      for (const [name, i] of Object.entries(m.morphTargetDictionary!)) {
+        let w = (this.want as Record<string, number>)[name] ?? 0
+        if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') w = Math.max(w, blink)
+        if (name === 'jawOpen') w = Math.max(w, jaw)
+        if (name === 'mouthFunnel' && this.talking) w = Math.max(w, jaw * 0.5 * (1 + Math.sin(t * 5)))
+        inf[i] += (w - inf[i]) * (name.startsWith('eyeBlink') ? 1 : k)
+      }
+    }
   }
 
   // Rotates a bone (and everything below it) about an axis given in the character's own frame.
@@ -115,7 +182,7 @@ export class Avatar {
 
   // Two-bone arm IK: puts the wrist on a world-space target, keeping the elbow bent the way it already is.
   reach(s: 'L' | 'R', target: THREE.Vector3) {
-    const ua = this.bones.get(`UpperArm${s}`), la = this.bones.get(`LowerArm${s}`), wr = this.bones.get(`Wrist${s}`)
+    const ua = this.bones.get(`upperarm_${side(s)}`), la = this.bones.get(`lowerarm_${side(s)}`), wr = this.bones.get(`hand_${side(s)}`)
     if (!ua || !la || !wr) return
     ua.getWorldPosition(_a)
     la.getWorldPosition(_b)
@@ -139,9 +206,9 @@ export class Avatar {
 
   // Hand round a bar (world space): the middle knuckle on knuckle, the back of the hand along dir (wrist to
   // knuckles), the knuckles lined up along the bar with the index towards inward, the fingers closed by curl.
-  // (Index1, Middle1, Pinky1 and Thumb1 are the palm bones; they all start at the wrist.)
   gripBar(s: 'L' | 'R', knuckle: THREE.Vector3, dir: THREE.Vector3, inward: THREE.Vector3, curl: number) {
-    const wr = this.bones.get(`Wrist${s}`), k = this.bones.get(`Middle2${s}`), ik = this.bones.get(`Index2${s}`), pk = this.bones.get(`Pinky2${s}`)
+    const x = side(s)
+    const wr = this.bones.get(`hand_${x}`), k = this.bones.get(`middle_01_${x}`), ik = this.bones.get(`index_01_${x}`), pk = this.bones.get(`pinky_01_${x}`)
     if (!wr || !k || !ik || !pk) return
     const palm = wr.getWorldPosition(_a).distanceTo(k.getWorldPosition(_b))
     this.reach(s, _t.copy(knuckle).addScaledVector(dir, -palm))
@@ -156,29 +223,28 @@ export class Avatar {
     _at.copy(inward).addScaledVector(dir, -inward.dot(dir)).normalize()
     _ax1.crossVectors(_ac, _at)
     this.turnWorld(wr, dir, Math.atan2(_ax1.dot(dir), _ac.dot(_at)))
-    // close the fingers (not the palm bones)
-    for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 2; i <= 4; i++) this.turn(`${f}${i}${s}`, X, curl)
-    this.turn(`Thumb2${s}`, X, curl * 0.6)
-    this.turn(`Thumb3${s}`, X, curl * 0.6)
+    // close the fingers
+    for (const f of ['index', 'middle', 'ring', 'pinky']) for (let i = 1; i <= 3; i++) this.turn(`${f}_0${i}_${x}`, X, curl)
+    this.turn(`thumb_02_${x}`, X, curl * 0.6)
+    this.turn(`thumb_03_${x}`, X, curl * 0.6)
   }
 
   // Sitting on the bike, hands on the bars: set on top of the Idle clip after the mixer runs.
-  // (GLTFLoader drops the dots from bone names: UpperLeg.L is UpperLegL.)
   riderPose(steer: number) {
-    for (const s of ['L', 'R']) {
-      const side = s === 'L' ? 1 : -1
-      this.turn(`UpperLeg${s}`, X, -1.4)
-      this.turn(`UpperLeg${s}`, Z, side * 0.18)
-      this.turn(`LowerLeg${s}`, X, 1.5)
-      this.turn(`Foot${s}`, X, -0.15)
+    for (const s of ['l', 'r']) {
+      const sd = s === 'l' ? 1 : -1
+      this.turn(`thigh_${s}`, X, -1.4)
+      this.turn(`thigh_${s}`, Z, sd * 0.18)
+      this.turn(`calf_${s}`, X, 1.5)
+      this.turn(`foot_${s}`, X, -0.15)
     }
-    this.turn('Torso', X, 0.28)
-    for (const s of ['L', 'R']) {
-      const side = s === 'L' ? 1 : -1
-      this.turn(`UpperArm${s}`, X, -0.95 - steer * side * 0.12)
-      this.turn(`UpperArm${s}`, Z, side * 0.22)
-      this.turn(`LowerArm${s}`, X, -0.35)
+    this.turn('spine_02', X, 0.28)
+    for (const s of ['l', 'r']) {
+      const sd = s === 'l' ? 1 : -1
+      this.turn(`upperarm_${s}`, X, -0.95 - steer * sd * 0.12)
+      this.turn(`upperarm_${s}`, Z, sd * 0.22)
+      this.turn(`lowerarm_${s}`, X, -0.35)
     }
-    this.turn('Head', X, -0.2)
+    this.turn('head', X, -0.2)
   }
 }
