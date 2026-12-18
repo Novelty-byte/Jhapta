@@ -45,14 +45,30 @@ const _b = new THREE.Vector3()
 const _h = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const _c = new THREE.Vector3()
-const _n = new THREE.Vector3()
-const _x = new THREE.Vector3()
-const _m = new THREE.Matrix4()
+// The phone at the right ear, in the head's frame (the root's axes when the head is straight; origin at the head
+// bone, right = -x, forward = +z), placed on Shani's measured head: the screen on the ear, the top leaning back,
+// the bottom turned in towards the mouth.
+const TILT = 0.75
+const YAW = 0.25
+const PHONE_AT = new THREE.Vector3(-0.088, 0, 0.035)
+const PHONE_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), YAW).multiply(
+  new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)),
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT)),
+  )),
+)
+// The hand, in the phone's frame (x across, y out of the screen, z up it): the middle knuckle on its back low
+// down, the fingers up it, the thumb across it towards the back of the head (a right hand cupped on the ear).
+const KNUCKLE = new THREE.Vector3(0, -0.024, -0.045)
+const ALONG = new THREE.Vector3(0, 0, 1)
+const THUMB = new THREE.Vector3(-1, 0, 0)
 
 interface Live {
   def: Actor
   a: Avatar
   phone: THREE.Object3D
+  k: THREE.Quaternion // head bone frame -> root axes, taken in the rest pose
 }
 
 export class ScenePlayer {
@@ -98,7 +114,10 @@ export class ScenePlayer {
       const a = new Avatar(asset, def.who === 'abbu' ? 1.68 : def.who === 'seth' ? 1.72 : 1.74)
       const phone = phoneMesh(0x6aa8ff)
       phone.visible = false
-      const l: Live = { def: { ...def }, a, phone }
+      const k = new THREE.Quaternion()
+      const head = a.bone('head')
+      if (head) head.getWorldQuaternion(k).invert().multiply(a.root.getWorldQuaternion(_q))
+      const l: Live = { def: { ...def }, a, phone, k }
       this.live.set(def.who, l)
       this.apply(l, {})
     }
@@ -177,22 +196,15 @@ export class ScenePlayer {
       if (l.def.sit) a.sit(l.def.sit)
       if (l.def.look) a.look(...l.def.look)
       if (l.def.phone) {
-        // wrist under the right ear, the hand up the cheek, the phone in the palm with its screen to the head
+        // phone flat on the right ear, screen to the head; the hand round its back, fingers up it, thumb forward
         const head = a.bone('head')
         if (head) {
           head.getWorldPosition(_h)
-          a.root.getWorldQuaternion(_q)
-          _a.set(-0.08, -0.1, 0.06).applyQuaternion(_q).add(_h)
-          a.reach('R', _a)
-          a.bone('hand_r')!.getWorldPosition(_a)
-          a.bone('middle_01_r')!.getWorldPosition(_b)
-          l.phone.position.copy(_a).lerp(_b, 0.9)
-          _h.add(_c.set(0, 0.08, 0).applyQuaternion(_q))
-          _n.subVectors(_h, l.phone.position).normalize()
-          _c.subVectors(_b, _a).normalize()
-          _x.crossVectors(_n, _c).normalize()
-          _c.crossVectors(_x, _n)
-          l.phone.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _n, _c))
+          head.getWorldQuaternion(_q).multiply(l.k)
+          l.phone.position.copy(PHONE_AT).applyQuaternion(_q).add(_h)
+          const pq = l.phone.quaternion.copy(_q).multiply(PHONE_Q)
+          _a.copy(KNUCKLE).applyQuaternion(pq).add(l.phone.position)
+          a.gripBar('R', _a, _b.copy(ALONG).applyQuaternion(pq), _c.copy(THUMB).applyQuaternion(pq), 0.1)
         }
       }
     }
