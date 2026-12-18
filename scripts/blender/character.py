@@ -28,6 +28,28 @@ CHARACTERS = {
         eyebrows='eyebrow009.mhclo', eyelashes='eyelashes01.mhclo', hair='short04.mhclo', hair_tint=(0.45, 0.42, 0.4),
         teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
         clothes=['male_casualsuit03.mhclo', 'shoes02.mhclo'],
+        skin_size=2048,
+    ),
+    'seth': dict(  # Seth Ghaffar, about 50: calm, polite, scary; runs the stolen-phone trade
+        phenotype=dict(gender=1.0, age=0.78, muscle=0.38, weight=0.78, proportions=0.45, height=0.48, cupsize=0.5, firmness=0.5,
+                       race=dict(caucasian=0.75, african=0.15, asian=0.10)),
+        skin='middleage_caucasian_male.mhmat', skin_tint=(0.78, 0.66, 0.58),
+        eyes='high-poly.mhclo', eye_texture='brown_eye.png',
+        eyebrows='eyebrow011.mhclo', eyelashes='eyelashes01.mhclo', hair='short02.mhclo', hair_recolor=(0.42, 0.41, 0.4),  # greying
+        teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
+        clothes=['male_elegantsuit01.mhclo', 'shoes01.mhclo'],
+        skin_size=1024,
+    ),
+    'police': dict(  # a constable: khaki uniform (fictional, no real force's insignia)
+        phenotype=dict(gender=1.0, age=0.55, muscle=0.62, weight=0.55, proportions=0.55, height=0.55, cupsize=0.5, firmness=0.5,
+                       race=dict(caucasian=0.7, african=0.2, asian=0.10)),
+        skin='young_caucasian_male2.mhmat', skin_tint=(0.74, 0.62, 0.54),
+        eyes='high-poly.mhclo', eye_texture='brown_eye.png',
+        eyebrows='eyebrow002.mhclo', eyelashes='eyelashes01.mhclo', hair='short01.mhclo', hair_tint=(0.45, 0.42, 0.4),
+        teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
+        clothes=['male_casualsuit01.mhclo', 'shoes04.mhclo'],
+        recolor={'male_casualsuit01': (0.62, 0.55, 0.38)},  # denim shirt and jeans to uniform khaki
+        skin_size=1024,
     ),
 }
 
@@ -121,17 +143,22 @@ def delete_masked(ob):
         ob.modifiers.remove(mod)
 
 
-def save_image(img, name, size, tint=None, alpha=False):
-    """A resized (and tinted) copy of a texture, saved as JPEG (or PNG with alpha) so the exporter embeds it."""
+def save_image(img, name, size, tint=None, alpha=False, recolor=None):
+    """A resized (and tinted) copy of a texture, saved as JPEG (or PNG with alpha) so the exporter embeds it.
+    recolor keeps only the brightness and dyes it (its average brightness becomes the given colour)."""
     os.makedirs(BUILD, exist_ok=True)
     im = img.copy()
     w, h = im.size
     k = size / max(w, h)
     if k < 1:
         im.scale(max(1, int(w * k)), max(1, int(h * k)))
-    if tint:
+    if tint or recolor:
         px = np.array(im.pixels[:], dtype=np.float32).reshape(-1, 4)
-        px[:, :3] *= np.array(tint, dtype=np.float32)
+        if recolor:
+            lum = px[:, :3] @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+            px[:, :3] = np.clip(lum[:, None] / max(float(lum.mean()), 1e-3) * np.array(recolor, dtype=np.float32), 0, 1)
+        if tint:
+            px[:, :3] *= np.array(tint, dtype=np.float32)
         im.pixels = px.ravel().tolist()
     path = os.path.join(BUILD, name + ('.png' if alpha else '.jpg'))
     im.filepath_raw = path
@@ -199,18 +226,21 @@ def make_materials(name, spec, rig):
         color, normal = find_images(ob.active_material)
         print('material', ob.name, kind, color and color.filepath, normal and normal.filepath)
         if kind == 'body':
-            m = game_material(f'{name}_skin', save_image(color, f'{name}_skin', 2048, spec['skin_tint']), None, 0.55)
+            m = game_material(f'{name}_skin', save_image(color, f'{name}_skin', spec.get('skin_size', 2048), spec['skin_tint']), None, 0.55)
         elif kind == 'eyes':
             eye = bpy.data.images.load(os.path.join(os.path.dirname(D), 'materials', spec['eye_texture']))
             m = game_material(f'{name}_eyes', save_image(eye, f'{name}_eyes', 512, alpha=True), None, 0.15, alpha=True)  # the cornea is see-through
         elif kind in ('eyebrow', 'eyelash', 'hair'):
             tint = spec.get('hair_tint') if kind == 'hair' else None
-            m = game_material(f'{name}_{kind}', save_image(color, f'{name}_{kind}', 1024 if kind == 'hair' else 512, tint, alpha=True), None, 0.6, alpha=True)
+            recolor = spec.get('hair_recolor') if kind in ('hair', 'eyebrow') else None
+            m = game_material(f'{name}_{kind}', save_image(color, f'{name}_{kind}', (1024 if spec.get('skin_size', 2048) > 1024 else 512) if kind == 'hair' else 512, tint, alpha=True, recolor=recolor), None, 0.6, alpha=True)
         elif kind in ('teeth', 'tongue'):
             m = game_material(f'{name}_{kind}', save_image(color, f'{name}_{kind}', 256), None, 0.4)
         else:
-            m = game_material(f'{name}_{ob.name.split(".")[-1].lower()}', save_image(color, f'{name}_{kind}_{len(bpy.data.materials)}', 1024),
-                              save_image(normal, f'{name}_{kind}_{len(bpy.data.materials)}_n', 1024) if normal else None, 0.85)
+            asset = ob.name.split('.')[-1].lower()
+            recolor = spec.get('recolor', {}).get(asset)
+            m = game_material(f'{name}_{asset}', save_image(color, f'{name}_{asset}', 1024, recolor=recolor),
+                              save_image(normal, f'{name}_{asset}_n', 1024) if normal else None, 0.85)
         ob.data.materials.clear()
         ob.data.materials.append(m)
 
