@@ -5,6 +5,7 @@ import type { Collision } from './world/collision'
 // widens a little with speed, and is pulled in rather than passing through walls.
 export class FollowCam {
   yaw = 0
+  shake = 0 // a jolt (0..1) that dies away
   private pos = new THREE.Vector3()
   private look = new THREE.Vector3()
   private dist = 4.2
@@ -46,6 +47,12 @@ export class FollowCam {
     this.pos.lerp(want, 1 - Math.exp(-dt * 10))
     this.camera.position.copy(this.pos)
     this.camera.lookAt(head)
+    if (this.shake > 0) {
+      const k = this.shake * this.shake * 0.05
+      this.camera.rotateX((Math.random() - 0.5) * k)
+      this.camera.rotateY((Math.random() - 0.5) * k)
+      this.shake = Math.max(0, this.shake - dt * 2.5)
+    }
     const fov = 58 + Math.min(8, Math.max(0, Math.abs(speed) - 4) * 0.55) * (riding ? 1 : 0)
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 3)

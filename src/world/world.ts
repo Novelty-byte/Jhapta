@@ -14,6 +14,7 @@ import type { Atmosphere } from './atmosphere'
 import { Collision } from './collision'
 import { Surface } from './surface'
 import { buildClutter } from './clutter'
+import { buildStreet, type Stall } from './street'
 
 export interface WorldOptions {
   textureSize: number // 512 on High, 256 on Low
@@ -29,6 +30,7 @@ export interface World {
   surface: Surface
   update(eye: THREE.Vector3): void
   material: THREE.Material // the shared world material (vehicles built in code use it too)
+  stalls: Stall[] // handcarts and stalls on the footpaths, where vendors stand
 }
 
 // Draw distances (metres from the eye to the tile): the haze is solid by about 600 m.
@@ -76,6 +78,7 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
   collision.addSegment(P.x1, P.z1, P.x0, P.z1)
   collision.addSegment(P.x0, P.z1, P.x0, P.z0)
   buildClutter(map, worldTile, nearTile, surface, collision)
+  const stalls = buildStreet(map, nearTile, tiles(facadeB), surface, collision)
 
   const light = bakeGroundLight(footprints, map.ext, atmo.sunDir, opts.lightPpm)
   const worldMat = createWorldMaterial({ textures, light, rect: map.ext, skyReflection: atmo.zenith.clone().lerp(atmo.horizon, 0.4) })
@@ -103,7 +106,7 @@ export async function createSaddar(renderer: THREE.WebGLRenderer, atmo: Atmosphe
     group.add(empressModel(market, empress, (src) => createModelMaterial(src, marketLight, light, map.ext, sky, aniso)))
   }
 
-  return { group, map, tower: empress?.tower ?? null, fontReady: atlas.ready, collision, surface, material: worldMat,
+  return { group, map, tower: empress?.tower ?? null, fontReady: atlas.ready, collision, surface, material: worldMat, stalls,
     update(eye) {
       for (const c of culled) c.mesh.visible = Math.hypot(c.x - eye.x, c.z - eye.z) < c.far
     },

@@ -1,4 +1,5 @@
-// Cuts the game's sounds from the raw BigSoundBank recordings (CC0) in ../assets-raw/sounds into public/sounds.
+// Cuts the game's sounds from the raw BigSoundBank recordings (CC0) in ../assets-raw/sounds into public/sounds
+// (download them with scripts/fetch-assets.mjs).
 // Engine loops are made seamless with a short crossfade and written as small mono WAV files,
 // which loop without the gap that MP3 encoders add. Needs ffmpeg on the PATH.
 import { execFileSync } from 'node:child_process'
@@ -34,6 +35,22 @@ function oneShot(file, t0, t1, fadeOut = 0.15) {
   return s
 }
 
+// a window around the loudest moment (a car or bike going by), faded at both ends
+function around(file, before, after, fade = 0.25) {
+  const s = decode(file, 0, 999)
+  const W = Math.round(0.05 * SR)
+  let best = 0, at = 0
+  for (let i = 0; i + W < s.length; i += W) {
+    let e = 0
+    for (let j = i; j < i + W; j++) e += s[j] * s[j]
+    if (e > best) { best = e; at = i }
+  }
+  const a = Math.max(0, at - Math.round(before * SR)), out = Float32Array.from(s.subarray(a, Math.min(s.length, at + Math.round(after * SR))))
+  const F = Math.round(fade * SR)
+  for (let i = 0; i < F; i++) { out[i] *= i / F; out[out.length - 1 - i] *= i / F }
+  return out
+}
+
 function wav(samples) {
   let peak = 0
   for (const v of samples) peak = Math.max(peak, Math.abs(v))
@@ -55,6 +72,14 @@ const files = {
   'engine-pull.wav': loop('0603.mp3', 5.4, 6.3),
   // #281: kick start and first revs
   'engine-start.wav': oneShot('0281.mp3', 0.25, 1.6),
+  // the street (Phase 4): #3030 traffic at a crossing, looped; vehicles going by; horns
+  'street.wav': loop('3030.mp3', 40, 52, 0.4),
+  'car-pass.wav': around('2987.mp3', 2.2, 2.0),
+  'bike-pass.wav': around('0906.mp3', 1.4, 1.4),
+  'horn-car.wav': oneShot('0257.mp3', 0, 0.54, 0.05),
+  'horn-car2.wav': oneShot('0260.mp3', 0, 0.54, 0.05),
+  'horn-beep.wav': oneShot('2520.mp3', 0, 2.2, 0.1),
+  'horn-bus.wav': oneShot('3594.mp3', 0, 1.7, 0.1),
 }
 for (const [name, s] of Object.entries(files)) {
   await writeFile(OUT + name, wav(s))

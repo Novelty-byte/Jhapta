@@ -64,6 +64,37 @@ CHARACTERS = {
     ),
 }
 
+# Street people: one draw call each (low-poly eyes; no brows, lashes, teeth or face keys; every mesh decimated; all
+# textures packed into one atlas). kameez: a long shirt to the knee (women: to mid-calf), skinned to the hips and
+# thighs, over clothes dyed the same colour, so shirt and trousers read as shalwar kameez. dupatta: a scarf over
+# both shoulders with its ends hanging down the front.
+CROWD = {
+    'crowd1': dict(phenotype=dict(gender=1.0, age=0.55, muscle=0.5, weight=0.5, proportions=0.5, height=0.5, cupsize=0.5, firmness=0.5,
+                                  race=dict(caucasian=0.7, african=0.2, asian=0.1)),
+                   skin='young_caucasian_male.mhmat', skin_tint=(0.72, 0.6, 0.52), hair='short02.mhclo', hair_tint=(0.35, 0.33, 0.32),
+                   clothes=['male_casualsuit06.mhclo', 'shoes03.mhclo'], recolor={'male_casualsuit06': (0.9, 0.88, 0.82)}, kameez=(0.9, 0.88, 0.82)),
+    'crowd2': dict(phenotype=dict(gender=1.0, age=0.75, muscle=0.4, weight=0.65, proportions=0.45, height=0.45, cupsize=0.5, firmness=0.5,
+                                  race=dict(caucasian=0.7, african=0.2, asian=0.1)),
+                   skin='middleage_caucasian_male.mhmat', skin_tint=(0.74, 0.62, 0.54), hair='short01.mhclo', hair_recolor=(0.36, 0.35, 0.34),
+                   clothes=['male_casualsuit02.mhclo', 'shoes01.mhclo'], recolor={'male_casualsuit02': (0.62, 0.68, 0.72)}, kameez=(0.62, 0.68, 0.72)),
+    'crowd3': dict(phenotype=dict(gender=1.0, age=0.42, muscle=0.55, weight=0.4, proportions=0.6, height=0.55, cupsize=0.5, firmness=0.5,
+                                  race=dict(caucasian=0.65, african=0.25, asian=0.1)),
+                   skin='young_caucasian_male2.mhmat', skin_tint=(0.7, 0.57, 0.48), hair='short03.mhclo', hair_tint=(0.3, 0.28, 0.27),
+                   clothes=['male_casualsuit04.mhclo', 'shoes02.mhclo']),
+    'crowd4': dict(phenotype=dict(gender=1.0, age=0.6, muscle=0.6, weight=0.55, proportions=0.5, height=0.5, cupsize=0.5, firmness=0.5,
+                                  race=dict(caucasian=0.6, african=0.3, asian=0.1)),
+                   skin='young_caucasian_male.mhmat', skin_tint=(0.66, 0.53, 0.44), hair='short04.mhclo', hair_tint=(0.32, 0.3, 0.29),
+                   clothes=['male_casualsuit05.mhclo', 'shoes04.mhclo'], recolor={'male_casualsuit05': (0.52, 0.43, 0.33)}, kameez=(0.52, 0.43, 0.33)),
+    'crowd5': dict(phenotype=dict(gender=0.0, age=0.5, muscle=0.45, weight=0.5, proportions=0.55, height=0.45, cupsize=0.5, firmness=0.5,
+                                  race=dict(caucasian=0.7, african=0.2, asian=0.1)),
+                   skin='young_caucasian_female.mhmat', skin_tint=(0.76, 0.63, 0.55), hair='braid01.mhclo', hair_tint=(0.3, 0.28, 0.27),
+                   clothes=['female_casualsuit01.mhclo', 'shoes05.mhclo'], recolor={'female_casualsuit01': (0.66, 0.3, 0.38)}, kameez=(0.66, 0.3, 0.38),
+                   long=True, dupatta=(0.88, 0.82, 0.66)),
+}
+for spec in CROWD.values():
+    spec.update(crowd=True, eyes='low-poly.mhclo', eye_texture='brown_eye.png', eyebrows='', eyelashes='', teeth='', tongue='', skin_size=512)
+CHARACTERS.update(CROWD)
+
 # Quaternius bone -> game_engine bone. Quaternius finger bone 1 is the palm; game_engine's finger 01 is the first joint.
 MAP = {'Hips': 'pelvis', 'Abdomen': 'spine_01', 'Torso': 'spine_02', 'Chest': 'spine_03', 'Neck': 'neck_01', 'Head': 'head'}
 for s, t in (('L', 'l'), ('R', 'r')):
@@ -256,6 +287,178 @@ def make_materials(name, spec, rig):
         ob.data.materials.append(m)
 
 
+def decimate(ob, tris):
+    """Collapse-decimate a mesh (before skinning is evaluated, keeping its vertex groups) to about tris triangles."""
+    n = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    if n <= tris:
+        return
+    mod = ob.modifiers.new('decimate', 'DECIMATE')
+    mod.ratio = tris / n
+    with bpy.context.temp_override(object=ob, active_object=ob):
+        bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def fabric(color, size=128):
+    """A plain woven cloth tile in one colour (for the kameez and dupatta)."""
+    rng = np.random.default_rng(7)
+    y, x = np.mgrid[0:size, 0:size]
+    weave = 0.04 * np.sin(x * 2.1) * np.sin(y * 2.3) + rng.normal(0, 0.025, (size, size))
+    px = np.ones((size, size, 4), dtype=np.float32)
+    px[..., :3] = np.clip(np.array(color, dtype=np.float32) * (1 + weave)[..., None], 0, 1)
+    return px
+
+
+def ring_extent(verts, z, band=0.025):
+    """Half-width, front and back of the clothes at height z (Blender: front is -Y)."""
+    sel = verts[np.abs(verts[:, 2] - z) < band]
+    if len(sel) < 4:
+        return None
+    return float(np.abs(sel[:, 0]).max()), float(sel[:, 1].min()), float(sel[:, 1].max())
+
+
+def add_tube(rig, name, rings, weights, uv_tile, seg=20):
+    """A skinned tube: rings are (z, half_width, front_y, back_y); weights(x, z, half_width) -> {bone: weight}."""
+    me = bpy.data.meshes.new(name)
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.new('UVMap')
+    rows = []
+    for (z, hw, fy, by) in rings:
+        cy = (fy + by) / 2
+        row = []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            c = math.cos(a)
+            y = cy - (cy - fy) * c if c > 0 else cy - (by - cy) * c  # a = 0 at the front
+            row.append(bm.verts.new((hw * math.sin(a), y, z)))
+        rows.append(row)
+    bm.verts.ensure_lookup_table()
+    u0, v0, sz = uv_tile
+    for r in range(len(rows) - 1):
+        for i in range(seg):
+            j = (i + 1) % seg
+            f = bm.faces.new((rows[r][i], rows[r][j], rows[r + 1][j], rows[r + 1][i]))
+            for lp in f.loops:
+                lp[uvl].uv = (u0 + sz * 0.5, v0 + sz * 0.5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = True
+    groups = {}
+    for v in me.vertices:
+        hw = next(r[1] for r in rings if abs(r[0] - v.co.z) < 1e-4)
+        for bone, w in weights(v.co.x, v.co.z, hw).items():
+            if w <= 0:
+                continue
+            if bone not in groups:
+                groups[bone] = ob.vertex_groups.new(name=bone)
+            groups[bone].add([v.index], w, 'REPLACE')
+    ob.parent = rig
+    mod = ob.modifiers.new('armature', 'ARMATURE')
+    mod.object = rig
+    return ob
+
+
+def crowd_garments(name, spec, rig, suit, tiles):
+    """The kameez (and dupatta), sized from the clothes around them."""
+    bones = rig.data.bones
+    head = lambda b: (rig.matrix_world @ bones[b].head_local)
+    verts = np.array([tuple(suit.matrix_world @ v.co) for v in suit.data.vertices])
+    left = 1.0 if head('thigh_l').x > 0 else -1.0
+    out = []
+    if spec.get('kameez'):
+        z_top = head('spine_01').z
+        z_crotch = head('thigh_l').z - 0.06
+        z_knee = head('calf_l').z
+        z_hem = z_knee - (0.2 if spec.get('long') else 0.04)
+        heights = [z_top, (z_top + z_crotch) / 2, z_crotch, z_crotch - (z_crotch - z_hem) * 0.35, z_crotch - (z_crotch - z_hem) * 0.7, z_hem]
+        rings, prev = [], None
+        for k, z in enumerate(heights):
+            e = ring_extent(verts, min(z, z_crotch + 0.02) if z < z_crotch else z) or prev
+            hw, fy, by = e
+            hw, fy, by = hw + 0.018, fy - 0.018, by + 0.018
+            if prev and z < z_crotch:  # an A-line below the hips: never narrower than above, a little flare
+                flare = 0.012 * k
+                hw, fy, by = max(hw, prev[0]) + flare, min(fy, prev[1]) - flare * 0.6, max(by, prev[2]) + flare * 0.6
+            rings.append((z, hw, fy, by))
+            prev = (hw, fy, by)
+
+        def w(x, z, hw):
+            if z >= z_crotch:
+                return {'pelvis': 1.0}
+            u = min(1.0, (z_crotch - z) / max(1e-3, z_crotch - z_hem)) * 0.8
+            s = max(-1.0, min(1.0, x / hw)) * left
+            return {'pelvis': 1 - u, 'thigh_l': u * (0.5 + 0.5 * s), 'thigh_r': u * (0.5 - 0.5 * s)}
+        out.append(add_tube(rig, f'{name}_kameez', rings, w, tiles['kameez']))
+    if spec.get('dupatta'):
+        z_sh = head('upperarm_l').z + 0.03
+        z_neck = head('neck_01').z
+        chest = ring_extent(verts, z_sh - 0.17) or (0.16, -0.12, 0.1)
+        # a shawl: a short band around the shoulders and the top of the chest, open at nothing; rigid with the chest
+        rings = []
+        for z, grow in ((z_neck + 0.02, 0.0), (z_sh + 0.01, 0.025), (z_sh - 0.09, 0.03), (z_sh - 0.2, 0.034)):
+            e = ring_extent(verts, z) or chest
+            rings.append((z, e[0] + 0.012 + grow * 0.3, e[1] - 0.015 - grow * 0.3, e[2] + 0.012 + grow * 0.2))
+        out.append(add_tube(rig, f'{name}_dupatta', rings, lambda x, z, hw: {'spine_03': 1.0} if z < z_sh else {'spine_03': 0.6, 'neck_01': 0.4}, tiles['dupatta']))
+    return out
+
+
+def build_atlas(name, spec, rig, size=1024):
+    """Packs every mesh's texture into one atlas, remaps the UVs, joins the meshes: one draw call."""
+    tiles = {'body': (0.0, 0.5, 0.5), 'suit': (0.5, 0.5, 0.5), 'hair': (0.0, 0.25, 0.25), 'shoes': (0.25, 0.25, 0.25),
+             'eyes': (0.5, 0.375, 0.125), 'kameez': (0.625, 0.375, 0.125), 'dupatta': (0.75, 0.375, 0.125)}
+    atlas = np.zeros((size, size, 4), dtype=np.float32)
+    atlas[..., 3] = 1.0
+    meshes = [o for o in rig.children if o.type == 'MESH']
+    suit = next(o for o in meshes if kind_of(o) == 'clothes' and 'shoe' not in o.name.lower())
+    def paste(tile, px):
+        u0, v0, sz = tile
+        n = int(sz * size)
+        x0, y0 = int(u0 * size), int(v0 * size)
+        atlas[y0:y0 + n, x0:x0 + n] = px[:n, :n]
+    def slot(ob):
+        k = kind_of(ob)
+        return 'body' if k == 'body' else 'eyes' if k == 'eyes' else 'hair' if k == 'hair' else 'shoes' if 'shoe' in ob.name.lower() else 'suit'
+    pad = 2 / size
+    for ob in meshes:
+        t = tiles[slot(ob)]
+        img = next(n.image for n in ob.active_material.node_tree.nodes if n.type == 'TEX_IMAGE')
+        im = img.copy()
+        n = int(t[2] * size)
+        im.scale(n, n)
+        paste(t, np.array(im.pixels[:], dtype=np.float32).reshape(n, n, 4))
+        bpy.data.images.remove(im)
+        uv = ob.data.uv_layers.active
+        for l in uv.data:
+            u, v = l.uv
+            l.uv = (t[0] + pad + (u % 1.0 if u != 1.0 else 1.0) * (t[2] - 2 * pad), t[1] + pad + (v % 1.0 if v != 1.0 else 1.0) * (t[2] - 2 * pad))
+        while len(ob.data.uv_layers) > 1:
+            ob.data.uv_layers.remove(next(l for l in ob.data.uv_layers if l != uv))
+        uv.name = 'UVMap'
+    for key in ('kameez', 'dupatta'):
+        if spec.get(key):
+            paste(tiles[key], fabric(spec[key], int(tiles[key][2] * size)))
+    extra = crowd_garments(name, spec, rig, suit, tiles)
+    im = bpy.data.images.new(f'{name}_atlas', size, size, alpha=True)
+    im.pixels = atlas.ravel().tolist()
+    path = os.path.join(BUILD, f'{name}_atlas.png')
+    im.filepath_raw = path
+    im.file_format = 'PNG'
+    im.save()
+    mat = game_material(f'{name}_atlas', bpy.data.images.load(path, check_existing=False), None, 0.8, alpha=True)
+    parts = meshes + extra
+    for ob in parts:
+        ob.data.materials.clear()
+        ob.data.materials.append(mat)
+    body = next(o for o in parts if kind_of(o) == 'body')
+    with bpy.context.temp_override(active_object=body, object=body, selected_objects=parts, selected_editable_objects=parts):
+        bpy.ops.object.join()
+    print('atlas', name, len(body.data.polygons), 'faces')
+
+
 def depth(b):
     d = 0
     while b.parent:
@@ -337,9 +540,11 @@ def main(name):
     clear_scene()
     body = build_human(name, spec)
     rig = body.parent
-    FaceService.load_targets(body, load_microsoft_visemes=False, load_meta_visemes=False, load_arkit_faceunits=True)
+    if not spec.get('crowd'):
+        FaceService.load_targets(body, load_microsoft_visemes=False, load_meta_visemes=False, load_arkit_faceunits=True)
     bake_body_shape(body)
-    FaceService.interpolate_targets(body)
+    if not spec.get('crowd'):
+        FaceService.interpolate_targets(body)
     delete_masked(body)
     ExportService.bake_modifiers_remove_helpers(body, bake_masks=False, bake_subdiv=False, remove_helpers=True, also_proxy=False)
     for ob in rig.children:
@@ -349,6 +554,13 @@ def main(name):
             if m.type != 'ARMATURE':
                 ob.modifiers.remove(m)
     make_materials(name, spec, rig)
+    if spec.get('crowd'):
+        for ob in [o for o in rig.children if o.type == 'MESH']:
+            if ob.data.shape_keys:
+                ob.shape_key_clear()
+            k = kind_of(ob)
+            decimate(ob, 3000 if k == 'body' else 700 if k == 'hair' else 300 if 'shoe' in ob.name.lower() else 200 if k == 'eyes' else 1600)
+        build_atlas(name, spec, rig)
     print('meshes', [(o.name, len(o.data.vertices), len(o.data.shape_keys.key_blocks) if o.data.shape_keys else 0) for o in rig.children if o.type == 'MESH'])
 
     bpy.ops.import_scene.gltf(filepath=QUATERNIUS)
@@ -369,7 +581,7 @@ def main(name):
     os.makedirs(BUILD, exist_ok=True)
     path = os.path.join(BUILD, name + '.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=False,
-                              export_skins=True, export_morph=True, export_morph_normal=False, export_morph_tangent=False,
+                              export_skins=True, export_morph=not spec.get('crowd'), export_morph_normal=False, export_morph_tangent=False,
                               export_animations=True, export_animation_mode='ACTIONS', export_anim_slide_to_zero=True,
                               export_force_sampling=True, export_image_format='AUTO', export_texcoords=True,
                               export_normals=True, export_tangents=False, export_yup=True, export_cameras=False, export_lights=False)
@@ -377,5 +589,7 @@ def main(name):
 
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if argv == ['crowd']:
+    argv = list(CROWD)
 for n in argv or list(CHARACTERS):
     main(n)

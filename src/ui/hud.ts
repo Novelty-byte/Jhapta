@@ -1,5 +1,5 @@
 // Mission HUD: the objective (Roman Urdu with English under it), police heat as 0 to 3 siren icons,
-// short banners (mission passed, caught), and the chapter menu (open from the start, plan section 1).
+// short banners (mission passed, caught), money and Izzat, and the chapter menu (open from the start, plan section 1).
 const SIREN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18v-6a6 6 0 0 1 12 0v6z"/><rect x="3" y="18" width="18" height="3" rx="1"/><path d="M12 1v3M3.5 4.5l2 2M20.5 4.5l-2 2" stroke-width="2" stroke-linecap="round"/></svg>`
 
 export type Pair = [string, string] // Roman Urdu, English
@@ -10,6 +10,7 @@ export class Hud {
   private banner: HTMLElement
   private bannerTimer = 0
   private lastHeat = -1
+  private walletEl: HTMLElement
   menu: HTMLButtonElement
 
   constructor() {
@@ -18,6 +19,7 @@ export class Hud {
     root.innerHTML = `
       <button type="button" class="menu-btn" aria-label="Menu: chapters">☰</button>
       <p class="objective" hidden></p>
+      <p class="wallet" hidden></p>
       <div class="heat" hidden>${SIREN.repeat(3)}</div>
       <div class="banner" hidden></div>`
     document.body.append(root)
@@ -25,6 +27,13 @@ export class Hud {
     this.heatEl = root.querySelector('.heat')!
     this.banner = root.querySelector('.banner')!
     this.menu = root.querySelector('.menu-btn')!
+    this.walletEl = root.querySelector('.wallet')!
+  }
+
+  // Money and Izzat (shown once there is any).
+  wallet(money: number, izzat: number) {
+    this.walletEl.hidden = !money && !izzat
+    this.walletEl.textContent = `Rs ${money.toLocaleString('en-PK')} · Izzat ${izzat}`
   }
 
   objective(o: Pair | null) {

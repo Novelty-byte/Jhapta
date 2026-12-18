@@ -38,7 +38,7 @@ function extruded(points: [number, number][], depth: number) {
 }
 
 let carParts: { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; hub: THREE.BufferGeometry } | null = null
-function parts() {
+export function parts() {
   if (carParts) return carParts
   const body = extruded([[-1.85, 0.32], [1.85, 0.32], [1.88, 0.6], [1.8, 0.8], [0.8, 0.9], [0.3, 1.4], [-0.9, 1.42], [-1.45, 0.98], [-1.85, 0.92], [-1.9, 0.6]], 1.54)
   const glass = extruded([[0.86, 0.89], [0.3, 1.43], [-0.92, 1.45], [-1.5, 0.96]], 1.57)

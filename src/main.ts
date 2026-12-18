@@ -21,6 +21,15 @@ import { Police } from './missions/police'
 import { ScenePlayer } from './missions/scene'
 import { Story, type Game, type Need } from './missions/runner'
 import { MISSIONS } from './missions/story'
+import { writeSave } from './missions/save'
+import { buildRoads } from './city/roads'
+import { Traffic, type Source } from './city/traffic'
+import { People } from './city/people'
+import { Snatch } from './city/snatch'
+import { StreetSounds } from './city/sounds'
+import { Bubble } from './ui/bubble'
+import { sting, thud, whoosh } from './audio/sfx'
+import { worldSway, worldTime } from './world/material'
 
 // Shani walks and rides around Saddar; missions, story scenes, police chases and music (phase 3).
 // ?view=top (from above) or ?view=street (eye level at Empress Market) fly a free camera instead; ?debug=1 shows fps.
@@ -46,10 +55,12 @@ scene.add(sky, skyline)
 const engine = new EngineSound()
 let world: World
 let shani: CharacterAsset
+let crowd: CharacterAsset[] = [] // street people (low-poly)
 try {
-  ;[world, shani] = await Promise.all([
+  ;[world, shani, crowd] = await Promise.all([
     createSaddar(renderer, atmo, { textureSize: phone ? 256 : 512, lightPpm: 0.8 }),
     loadCharacter('/characters/shani.glb'),
+    Promise.all([1, 2, 3, 4, 5].map((i) => loadCharacter(`/characters/crowd${i}.glb`))),
     engine.load(),
   ])
 } catch (err) {
@@ -152,8 +163,70 @@ if (view === 'top' || view === 'street') {
   }
   const game: Game = { player, bike, cam, collision, surface, material: world.material, police, marker, captions, music, hud, scenes, props, assets, need, tower: [tx, tz] }
   const story = new Story(game, MISSIONS)
-  police.onCaught = () => story.fail(['Pakde gaye!', 'Busted! Back to the checkpoint.'])
+  police.onCaught = () => {
+    if (story.mission) return story.fail(['Pakde gaye!', 'Busted! Back to the checkpoint.'])
+    // free roam: let off with a warning
+    police.clear()
+    hud.show('Pakde gaye!', 'Caught! Let off with a warning this time.', 'bad')
+  }
   police.onTouch = () => story.fail(['Police se takra gaye!', 'You ran into the police!'])
+
+  // the living city (plan section 4): traffic, street people and vendors, snatchers, street sounds
+  worldSway.value = phone ? 0 : 1
+  const roads = buildRoads(world.map, collision, surface)
+  const traffic = new Traffic(world.material, roads)
+  const people = new People(roads, world.stalls, collision, surface)
+  const snatch = new Snatch(world.material, roads, people)
+  people.addAssets(crowd)
+  traffic.addRiders(crowd)
+  snatch.setRider(crowd[2])
+  scene.add(traffic.group, people.group, snatch.group)
+  // compile the new shaders now (instanced vehicles, street people) rather than stalling when they first appear
+  await renderer.compileAsync(scene, camera)
+  const street = new StreetSounds()
+  void street.load()
+  const bubble = new Bubble()
+  const walkers: { x: number; z: number; r: number }[] = []
+  const sources: Source[] = []
+  let slow = 0 // seconds of slow motion left (the snatch)
+  let knock = 0 // between bumps into traffic or people
+  let chasing = false
+  traffic.onHorn = (x, z, bus) => street.horn(x, z, bus)
+  people.onCall = (p, line) => bubble.say(line, p.avatar.root)
+  people.onHit = () => {
+    if (knock > 0) return
+    knock = 1.5
+    thud()
+    cam.shake = 0.4
+    bike.vx *= 0.5
+    bike.vz *= 0.5
+    // the police model loads the first time it's needed
+    void need(['police']).then(() => police.setHeat(Math.min(3, police.heat + 1)))
+  }
+  snatch.onSnatch = (v) => {
+    slow = 0.3
+    cam.shake = 0.6
+    whoosh()
+    bubble.say(['Chor! Chor! Mera phone!', 'Thief! My phone!'], v.avatar.root, 3500)
+    hud.objective(['Chor ka peecha karo! Bike se 3 takkar maaro', 'Chase the thief! Bump his bike 3 times'])
+    chasing = true
+  }
+  snatch.onBump = (n) => {
+    thud()
+    cam.shake = 0.45
+    if (n < 3) hud.objective([`Chor ka peecha karo! Takkar ${n}/3`, `Chase the thief! Bump ${n} of 3`])
+  }
+  snatch.onReturn = () => {
+    const s = story.save
+    s.izzat++
+    s.money += 500
+    writeSave(s)
+    hud.wallet(s.money, s.izzat)
+    sting('pass')
+    hud.show('Phone wapas! Izzat +1 · Rs 500', 'Phone returned! Izzat +1, Rs 500', 'good')
+  }
+  snatch.onEscape = () => hud.show('Chor bhaag gaya', 'The thief got away', 'bad')
+  hud.wallet(story.save.money, story.save.izzat)
 
   // start on the footpath by Empress Market, facing the clock tower, the bike parked beside
   const sx = tx - 55.6, sz = tz + 62.8
@@ -199,7 +272,7 @@ if (view === 'top' || view === 'street') {
   if (debug) {
     Object.assign(window, {
       jhapta: {
-        camera, world, player, bike, cam, input, cats, story, police, music, scenes,
+        camera, world, player, bike, cam, input, cats, story, police, music, scenes, traffic, people, snatch, roads,
         teleport(x: number, z: number) {
           if (player.riding) bike.place(x, z, bike.heading, surface.height(x, z))
           else player.place(x, z, player.heading, surface)
@@ -212,11 +285,18 @@ if (view === 'top' || view === 'street') {
 
   renderer.setAnimationLoop(() => {
     timer.update()
-    const dt = Math.min(timer.getDelta(), 1 / 20)
+    let dt = Math.min(timer.getDelta(), 1 / 20)
     const t = timer.getElapsed()
+    worldTime.value = t
+    knock -= dt
+    if (slow > 0) {
+      slow -= dt
+      dt *= 0.3
+    }
     input.update()
     if (scenes.playing) {
       engine.stop()
+      street.update(dt, camera, player.x, player.z, sources, false)
       scenes.update(dt)
       renderer.render(scenes.active!, camera)
       input.endFrame()
@@ -225,6 +305,25 @@ if (view === 'top' || view === 'street') {
     }
     if (!paused) {
       player.update(dt, input, cam.yaw, collision, surface)
+      // traffic and people in the way
+      const hit = traffic.collide(player.riding ? bike : player, player.riding ? 0.75 : 0.35)
+      if (hit >= 0 && player.riding && Math.abs(bike.speed) > 2 && knock <= 0) {
+        knock = 0.6
+        bike.vx *= 0.5
+        bike.vz *= 0.5
+        bike.bump = 1
+        cam.shake = 0.35
+        thud()
+      }
+      if (!player.riding) people.push(player.x, player.z, 0.35)
+      const pr = { x: player.x, z: player.z, speed: player.riding ? bike.speed : player.speed, heading: player.riding ? bike.heading : player.heading }
+      traffic.update(dt, { x: player.x, z: player.z, r: player.riding ? 0.8 : 0.4 }, people.obstacles(walkers), camera, collision, surface)
+      people.update(dt, pr, camera, player.riding)
+      snatch.update(dt, { ...pr, riding: player.riding }, !story.mission && !scenes.playing, collision, surface)
+      if (chasing && !snatch.busy) {
+        chasing = false
+        if (!story.mission) hud.objective(null)
+      }
       const vx = player.riding ? bike.vx : player.vx, vz = player.riding ? bike.vz : player.vz
       police.update(dt, t, { x: player.x, z: player.z, speed: player.speed, vx, vz }, collision, surface)
       if (player.riding) police.push(bike.x, bike.z)
@@ -238,6 +337,8 @@ if (view === 'top' || view === 'street') {
     if (player.state === 'ride') engine.start()
     else if (player.state === 'walk') engine.stop()
     engine.update(bike.rpm, bike.throttle)
+    street.update(dt, camera, player.x, player.z, traffic.sources(sources), !paused)
+    bubble.update(camera)
 
     // HUD
     const near = player.nearBike()
@@ -248,7 +349,7 @@ if (view === 'top' || view === 'street') {
     speedo.hidden = player.state !== 'ride'
     if (!speedo.hidden) speedo.textContent = `${Math.round(Math.abs(bike.speed) * 3.6)} km/h`
     input.label('run', player.riding ? 'Brake' : 'Run')
-    minimap.draw(player.x, player.z, cam.yaw, player.heading, player.riding ? 220 + Math.abs(bike.speed) * 6 : 160, player.riding ? null : [bike.x, bike.z], marker.visible ? [marker.x, marker.z] : null)
+    minimap.draw(player.x, player.z, cam.yaw, player.heading, player.riding ? 220 + Math.abs(bike.speed) * 6 : 160, player.riding ? null : [bike.x, bike.z], marker.visible ? [marker.x, marker.z] : snatch.phase === 'flee' ? [snatch.x, snatch.z] : null)
 
     world.update(camera.position)
     sky.position.copy(camera.position)

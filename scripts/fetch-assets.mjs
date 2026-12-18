@@ -42,9 +42,11 @@ for (const [file, src] of [
   console.log('font', file)
 }
 
-// Sounds: BigSoundBank (CC0). #281 "Motorcycle", #603 "75 cm3 Motorcycle Acceleration".
+// Sounds: BigSoundBank (CC0). #281 "Motorcycle", #603 "75 cm3 Motorcycle Acceleration"; the street (Phase 4):
+// #3030 "Parisian crossing 1" (traffic, no clear speech), #2987 "Car passing 50 km/h 3", #906 "2 motorcycle passing",
+// horns #257 "Recent car horn 1", #260 "Car horn 4", #2520 "Horn 1", #3594 "Bus horn".
 await mkdir(new URL('sounds/', RAW), { recursive: true })
-for (const id of ['0281', '0603']) {
+for (const id of ['0281', '0603', '3030', '2987', '0906', '0257', '0260', '2520', '3594']) {
   const out = new URL(`sounds/${id}.mp3`, RAW)
   if (await exists(out)) continue
   await writeFile(out, await get(`https://bigsoundbank.com/UPLOAD/mp3/${id}.mp3`))

@@ -86,3 +86,41 @@ export class Siren {
     this.osc = null
   }
 }
+
+// The snatch: a quick rush of air sweeping up.
+export function whoosh() {
+  const c = audio.ctx
+  if (!c) return
+  const t = c.currentTime
+  const src = c.createBufferSource()
+  src.buffer = noiseBuffer(c)
+  const bp = c.createBiquadFilter()
+  bp.type = 'bandpass'
+  bp.Q.value = 1.4
+  bp.frequency.setValueAtTime(350, t)
+  bp.frequency.exponentialRampToValueAtTime(2600, t + 0.32)
+  const g = c.createGain()
+  g.gain.setValueAtTime(0.001, t)
+  g.gain.exponentialRampToValueAtTime(0.55, t + 0.12)
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.45)
+  src.connect(bp).connect(g).connect(audio.sfx!)
+  src.start(t, Math.random() * 0.4, 0.5)
+}
+
+// Two bikes knocking together: a low thump and a short rattle.
+export function thud() {
+  const c = audio.ctx
+  if (!c) return
+  const t = c.currentTime
+  tone(c, t, 85, 0.22, 0.5, 'sine')
+  const src = c.createBufferSource()
+  src.buffer = noiseBuffer(c)
+  const lp = c.createBiquadFilter()
+  lp.type = 'lowpass'
+  lp.frequency.value = 1400
+  const g = c.createGain()
+  g.gain.setValueAtTime(0.35, t)
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.12)
+  src.connect(lp).connect(g).connect(audio.sfx!)
+  src.start(t, Math.random() * 0.8, 0.15)
+}

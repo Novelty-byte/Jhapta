@@ -21,17 +21,35 @@ vec4 groundLight(vec2 xz) { return textureLod(tLight, (xz - uLightRect.xy) * uLi
 const VERT_HEAD = /* glsl */ `
 attribute vec3 aWall;
 attribute vec4 aInfo;
+uniform float uTime;
+uniform float uSway;
 varying vec3 vWall;
 varying vec4 vInfo;
 varying vec3 vWPos;
 varying vec3 vWNrm;
 `
+// Painted props (style 7) carry a sway weight in aInfo.w (0 for rigid ones): laundry, banners and hanging
+// wires move in the wind (plan section 12; off on Low). Walls use aInfo.w for their length, so it's gated.
+const VERT_SWAY = /* glsl */ `
+float swayW = aInfo.w * step(6.5, aInfo.y) * step(aInfo.y, 7.5) * uSway;
+transformed.x += swayW * sin(uTime * 1.9 + position.x * 0.7 + position.z * 0.4);
+transformed.z += swayW * 0.7 * sin(uTime * 1.4 + position.z * 0.7 + position.x * 0.3 + 1.7);
+transformed.y += swayW * 0.25 * sin(uTime * 2.3 + position.x + position.z);
+`
 const VERT_BODY = /* glsl */ `
+#ifdef USE_INSTANCING
+vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+vWNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+#else
 vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+#endif
 vWall = aWall;
 vInfo = aInfo;
 `
+// Shared by every world material: the clock for the wind, and the sway on (1) or off (0, Low quality).
+export const worldTime = { value: 0 }
+export const worldSway = { value: 1 }
 
 const FRAG_HEAD = /* glsl */ `
 uniform highp sampler2DArray tArr;
@@ -409,8 +427,11 @@ export function createWorldMaterial(o: WorldMaterialOptions) {
     shader.uniforms.tLight = { value: o.light }
     shader.uniforms.uLightRect = { value: lightRect(o.rect) }
     shader.uniforms.uSkyRefl = { value: o.skyReflection }
+    shader.uniforms.uTime = worldTime
+    shader.uniforms.uSway = worldSway
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_HEAD)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_SWAY)
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n' + VERT_BODY)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_HEAD)
