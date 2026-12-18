@@ -147,3 +147,46 @@ export function wheelGeometry() {
 export function vehicleModels() {
   return [saloon(), rickshaw(), pickup(), cityBus()]
 }
+
+// One vehicle as a plain group (story vehicles: Tariq's rickshaw, the Suzuki, the truck), paint baked in.
+export function vehicleMesh(m: VehicleModel, color: THREE.Color, material: THREE.Material) {
+  const g = new THREE.Group()
+  if (m.paint) {
+    const p = m.paint.clone()
+    const c = p.getAttribute('color')
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * color.r, c.getY(i) * color.g, c.getZ(i) * color.b)
+    g.add(new THREE.Mesh(p, material))
+  }
+  g.add(new THREE.Mesh(m.fixed, material))
+  const wg = wheelGeometry()
+  for (const w of m.wheels) {
+    const wm = new THREE.Mesh(wg, material)
+    wm.position.set(w.x, w.r, w.z)
+    wm.scale.set(w.r, w.r, w.w)
+    g.add(wm)
+  }
+  return g
+}
+
+// A Karachi goods truck: a painted cab, a tall wooden body with bands of truck art, a tarpaulin on top.
+export function truckModel(): VehicleModel {
+  const p = new GeoBuilder(), f = new GeoBuilder()
+  p.box(at(I, 2.6, 0.75, 0), 1.6, 1.7, 2.3, WHITE, solid()) // cab
+  p.box(at(I, 3.3, 0.75, 0), 0.5, 0.75, 2.2, WHITE, solid()) // bonnet
+  f.box(at(I, 3.42, 1.55, 0, 0, 0, 0.18), 0.04, 0.75, 2.0, GLASS, solid())
+  for (const z of [1.16, -1.16]) f.box(at(I, 2.7, 1.65, z), 0.9, 0.6, 0.02, GLASS, solid())
+  f.box(at(I, 0.2, 0.55, 0), 7.2, 0.25, 1.5, DARK, solid()) // chassis
+  f.box(at(I, -1.2, 0.95, 0), 4.6, 2.1, 2.4, C(0x7a5232), solid()) // wooden body
+  ART.forEach((c, i) => {
+    for (const z of [1.21, -1.21]) f.box(at(I, -1.2, 1.1 + i * 0.32, z), 4.5, 0.16, 0.02, c, solid())
+  })
+  f.box(at(I, -3.52, 1.1, 0), 0.04, 1.8, 2.3, ART[1], solid()) // the back panel
+  f.box(at(I, -1.2, 3.05, 0), 4.7, 0.35, 2.45, C(0x2f4f3a), solid()) // tarpaulin
+  f.box(at(I, 3.58, 0.55, 0), 0.08, 0.3, 2.3, CHROME, solid())
+  for (const z of [0.85, -0.85]) f.box(at(I, 3.56, 0.95, z), 0.03, 0.16, 0.3, AMBER, solid())
+  return {
+    name: 'truck', paint: p.build(), fixed: f.build(), length: 7.3, width: 2.45, top: 9,
+    wheels: [{ x: 2.7, z: 1.0, r: 0.5, w: 0.3 }, { x: 2.7, z: -1.0, r: 0.5, w: 0.3 }, { x: -1.6, z: 1.0, r: 0.5, w: 0.3 }, { x: -1.6, z: -1.0, r: 0.5, w: 0.3 }, { x: -2.7, z: 1.0, r: 0.5, w: 0.3 }, { x: -2.7, z: -1.0, r: 0.5, w: 0.3 }],
+    colors: [C(0xc62828)],
+  }
+}

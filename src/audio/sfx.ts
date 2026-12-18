@@ -124,3 +124,44 @@ export function thud() {
   src.connect(lp).connect(g).connect(audio.sfx!)
   src.start(t, Math.random() * 0.8, 0.15)
 }
+
+// A phone camera's shutter: two quick clicks (photographing evidence, mission 4).
+export function shutter() {
+  const c = audio.ctx
+  if (!c) return
+  const t = c.currentTime
+  for (const d of [0, 0.07]) {
+    const src = c.createBufferSource()
+    src.buffer = noiseBuffer(c)
+    const bp = c.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = d ? 2600 : 4200
+    bp.Q.value = 2
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.4, t + d)
+    g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.05)
+    src.connect(bp).connect(g).connect(audio.sfx!)
+    src.start(t + d, Math.random() * 0.8, 0.06)
+  }
+}
+
+// The twist (scene 3): one sudden low hit with a metallic ring, then silence.
+export function hit() {
+  const c = audio.ctx
+  if (!c) return
+  const t = c.currentTime + 0.02
+  tone(c, t, 55, 2.2, 0.6, 'sine')
+  tone(c, t, 110.5, 1.6, 0.18, 'sawtooth')
+  tone(c, t, 466, 2.6, 0.06, 'triangle')
+  tone(c, t, 698, 2.2, 0.04, 'triangle')
+}
+
+// Cutting the container seal: a metal snap.
+export function snap() {
+  const c = audio.ctx
+  if (!c) return
+  const t = c.currentTime
+  tone(c, t, 1900, 0.18, 0.2, 'square')
+  tone(c, t + 0.01, 2850, 0.25, 0.12, 'triangle')
+  thud()
+}

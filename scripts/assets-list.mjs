@@ -10,4 +10,5 @@ export const TEXTURES = [
   'Ground103', // 7 dirt
   'Metal041B', // 8 rusted painted metal
   'CorrugatedSteel005', // 9 shutters, sheds
+  'Grass004', // 10 grass (parks, lawns)
 ]

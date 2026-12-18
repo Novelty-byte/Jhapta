@@ -34,13 +34,13 @@ class Cop {
   leg = 1
   dir = 1
 
-  constructor(asset: CharacterAsset, material: THREE.Material, chase: boolean) {
-    this.bike = new Bike(material, PAINT, true)
+  constructor(asset: CharacterAsset, material: THREE.Material, chase: boolean, paint: THREE.Color, police: boolean) {
+    this.bike = new Bike(material, paint, police)
     this.bike.ridden = true
     this.avatar = new Avatar(asset)
     seatOn(this.avatar, this.bike)
     this.avatar.play('Idle', 0)
-    this.siren = chase ? new Siren() : null
+    this.siren = chase && police ? new Siren() : null
   }
 }
 
@@ -54,13 +54,22 @@ export class Police {
   lost = 0 // 0..1 of the way to dropping a level
   onCaught: (() => void) | null = null
   onTouch: (() => void) | null = null
+  // A gang instead of the police (Tariq's bikers, Jaggu): their own riders and paint, no beacons or sirens.
+  riders: CharacterAsset[] = []
+  paint = PAINT
+  private isPolice: boolean
   private trail: { x: number; z: number }[] = []
   private caughtT = 0
   private grace = 0 // seconds before new cops can catch you
-  private material: THREE.Material
+  material: THREE.Material // the world's (it changes with the level)
 
-  constructor(material: THREE.Material) {
+  constructor(material: THREE.Material, police = true) {
     this.material = material
+    this.isPolice = police
+  }
+
+  private rider(k: number) {
+    return this.riders.length ? this.riders[k % this.riders.length] : this.asset
   }
 
   async load() {
@@ -71,10 +80,10 @@ export class Police {
   // Sets the heat; new cops start at `from` (a naka) or back along the player's trail.
   setHeat(n: number, from?: { x: number; z: number; heading: number }) {
     n = Math.max(0, Math.min(3, n))
-    if (!this.asset) return
+    if (!this.rider(0)) return
     while (this.cops.length < n) {
-      const c = new Cop(this.asset, this.material, true)
       const k = this.cops.length
+      const c = new Cop(this.rider(k)!, this.material, true, this.paint, this.isPolice)
       if (from) {
         const rx = -Math.cos(from.heading), rz = Math.sin(from.heading)
         const off = (k - 0.5) * 2.4
@@ -92,8 +101,9 @@ export class Police {
 
   // A patrol bike riding up and down a path (mission 1).
   addPatrol(path: [number, number][]) {
-    if (!this.asset || path.length < 2) return
-    const c = new Cop(this.asset, this.material, false)
+    const asset = this.rider(this.patrols.length)
+    if (!asset || path.length < 2) return
+    const c = new Cop(asset, this.material, false, this.paint, this.isPolice)
     c.path = path
     c.bike.place(path[0][0], path[0][1], Math.atan2(path[1][0] - path[0][0], path[1][1] - path[0][1]))
     this.patrols.push(c)

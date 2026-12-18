@@ -56,7 +56,8 @@ export class Input {
     root.innerHTML = `
       <div class="stick"><div class="knob"></div></div>
       <button type="button" class="btn use" data-b="use" aria-label="Bike: get on or off">Bike</button>
-      <button type="button" class="btn run" data-b="run" aria-label="Run, or brake on the bike">Run</button>`
+      <button type="button" class="btn run" data-b="run" aria-label="Run, or brake on the bike">Run</button>
+      <button type="button" class="btn action" data-b="action" hidden>Act</button>`
     document.body.append(root)
 
     const stick = root.querySelector<HTMLElement>('.stick')!
@@ -114,6 +115,12 @@ export class Input {
   label(name: string, text: string) {
     const b = this.buttons.get(name)
     if (b && b.textContent !== text) b.textContent = text
+  }
+
+  // Shows or hides a touch button (the mission action button shows only when there's something to do).
+  show(name: string, on: boolean) {
+    const b = this.buttons.get(name)
+    if (b) b.hidden = !on
   }
 
   update() {

@@ -4,6 +4,8 @@ import type { Rect } from './mapdata'
 // Shared GLSL: noise, anti-aliased bands and the baked ground light map.
 const COMMON = /* glsl */ `
 uniform sampler2D tLight;
+uniform sampler2D tNight; // street lamp pools and shop spill, over the same rectangle
+uniform float uNight; // 0 by day, 1 at night
 uniform vec4 uLightRect; // x0, z0, 1/width, 1/height
 varying vec3 vWPos;
 varying vec3 vWNrm;
@@ -16,6 +18,10 @@ float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.03 + 7.1) * 0.3 + vno
 // 1 inside [a, b], with edges smoothed over w (one pixel).
 float band(float x, float a, float b, float w) { return clamp(min(x - a, b - x) / w + 0.5, 0.0, 1.0); }
 vec4 groundLight(vec2 xz) { return textureLod(tLight, (xz - uLightRect.xy) * uLightRect.zw, 0.0); }
+vec3 lampLight(vec3 p, vec3 n) {
+  vec3 c = textureLod(tNight, (p.xz + n.xz * 1.2 - uLightRect.xy) * uLightRect.zw, 0.0).rgb;
+  return c * (1.0 - smoothstep(1.0, 8.5, p.y)) * (0.35 + 0.65 * max(n.y, 0.0) + 0.5 * (1.0 - abs(n.y)));
+}
 `
 
 const VERT_HEAD = /* glsl */ `
@@ -32,9 +38,14 @@ varying vec3 vWNrm;
 // wires move in the wind (plan section 12; off on Low). Walls use aInfo.w for their length, so it's gated.
 const VERT_SWAY = /* glsl */ `
 float swayW = aInfo.w * step(6.5, aInfo.y) * step(aInfo.y, 7.5) * uSway;
-transformed.x += swayW * sin(uTime * 1.9 + position.x * 0.7 + position.z * 0.4);
-transformed.z += swayW * 0.7 * sin(uTime * 1.4 + position.z * 0.7 + position.x * 0.3 + 1.7);
-transformed.y += swayW * 0.25 * sin(uTime * 2.3 + position.x + position.z);
+#ifdef USE_INSTANCING
+vec3 swP = position + instanceMatrix[3].xyz; // instanced grass: each clump on its own beat
+#else
+vec3 swP = position; // merged tiles are already in world space
+#endif
+transformed.x += swayW * sin(uTime * 1.9 + swP.x * 0.7 + swP.z * 0.4);
+transformed.z += swayW * 0.7 * sin(uTime * 1.4 + swP.z * 0.7 + swP.x * 0.3 + 1.7);
+transformed.y += swayW * 0.25 * sin(uTime * 2.3 + swP.x + swP.z);
 `
 const VERT_BODY = /* glsl */ `
 #ifdef USE_INSTANCING
@@ -59,7 +70,7 @@ varying vec4 vInfo;
 ${COMMON}
 // metres covered by one repeat of each layer
 float layerScale(float l) {
-  return l < 0.5 ? 3.5 : l < 1.5 ? 3.0 : l < 4.5 ? 2.6 : l < 5.5 ? 2.2 : l < 6.5 ? 1.6 : l < 7.5 ? 4.0 : l < 8.5 ? 2.0 : 1.3;
+  return l < 0.5 ? 3.5 : l < 1.5 ? 3.0 : l < 4.5 ? 2.6 : l < 5.5 ? 2.2 : l < 6.5 ? 1.6 : l < 7.5 ? 4.0 : l < 8.5 ? 2.0 : l < 9.5 ? 1.3 : 2.5;
 }
 vec3 palette(float h) {
   return h < 0.2 ? vec3(0.34, 0.42, 0.5) : h < 0.4 ? vec3(0.32, 0.44, 0.33) : h < 0.55 ? vec3(0.55, 0.22, 0.18)
@@ -221,6 +232,12 @@ if (style < 0.5) {
   albedo *= 0.9 + 0.16 * fbm(vWPos.xz * 0.11 + 4.0);
   albedo = mix(albedo, vec3(0.66, 0.6, 0.52) * vColor.rgb, 0.18 * smoothstep(0.6, 0.85, fbm(vWPos.xz * 0.07)));
   if (layer > 5.5 && layer < 6.5) albedo = mix(albedo, vColor.rgb * 0.5, 0.45); // calmer footpath slabs
+  if (layer > 9.5) {
+    // grass: drier patches and worn bare earth
+    vec3 dirt = textureGrad(tArr, vec3(vWPos.xz * 0.25, 7.0), dPx * 0.25, dPy * 0.25).rgb * vec3(0.86, 0.8, 0.7);
+    albedo = mix(albedo, albedo * vec3(1.18, 1.06, 0.72), 0.55 * smoothstep(0.4, 0.7, fbm(vWPos.xz * 0.12 + 2.0)));
+    albedo = mix(albedo, dirt, smoothstep(0.58, 0.76, fbm(vWPos.xz * 0.045 + 7.0)));
+  }
   shadow = gl.r;
   ao = mix(0.45, 1.0, gl.g);
 } else if (style < 1.5) {
@@ -292,7 +309,7 @@ if (style < 0.5) {
           wg = mix(room * ROOM_LIGHT + uSkyRefl * (0.03 + 0.25 * fres), cur * 0.12, cover);
         } else {
           vec3 room = roomInside(vec3(g, -0.14), r, rx, hw);
-          float lit = step(0.9, fract(hw * 41.0)); // a few rooms with the tube light on
+          float lit = step(0.9 - 0.42 * uNight, fract(hw * 41.0)); // a few rooms with the tube light on (more at night)
           wc = vec3(0.02);
           wg = room * ROOM_LIGHT * (1.0 + 2.5 * lit) + uSkyRefl * (0.05 + 0.35 * fres);
         }
@@ -336,7 +353,7 @@ if (style < 0.5) {
     if (hb > 0.38) {
       vec3 inside = vec3(0.1, 0.085, 0.07); // what an open shop averages to from far away
       if (open > 0.0 && detail > 0.0) inside = mix(inside, shopInside(vec3(fx, y, 0.0), wallRay(), bw, hb, seed), detail);
-      sg = inside * SHOP_LIGHT;
+      sg = inside * SHOP_LIGHT * (1.0 + 1.4 * uNight);
       // the rolled-up shutter at the top of the opening
       float shutterTop = band(y, 2.68, 2.9, fw);
       vec3 roll = textureGrad(tArr, vec3(vec2(y, fx) / 1.3, 9.0), vec2(dWx.y, dWx.x) / 1.3, vec2(dWy.y, dWy.x) / 1.3).rgb * 0.5;
@@ -406,11 +423,46 @@ if (style < 0.5) {
   shadow = mix(gl.r, 1.0, smoothstep(1.0, 6.0, vWPos.y));
   ao = mix(0.55, 1.0, max(gl.g, smoothstep(1.0, 6.0, vWPos.y))); // street-level AO only
 }
+if (uNight > 0.5) glow += albedo * lampLight(vWPos, normalize(vWNrm)) * 1.7 * ao;
 `
+
+// Day or night for every world material (the lamp texture is each world's own).
+export const worldNight = { value: 0 }
+
+// Characters at night: the light of the street lamps they stand under (the current area's lamp texture) and a
+// little fill, so nobody turns into a black shape between the lamps.
+export const charNight = { tNight: { value: null as THREE.Texture | null }, uLightRect: { value: new THREE.Vector4() } }
+export function setCharacterLamps(night: THREE.Texture, rect: Rect) {
+  charNight.tNight.value = night
+  charNight.uLightRect.value.copy(lightRect(rect))
+}
+export function nightCharacter(mat: THREE.Material) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.tNight = charNight.tNight
+    shader.uniforms.uLightRect = charNight.uLightRect
+    shader.uniforms.uNight = worldNight
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform sampler2D tNight;
+uniform float uNight;
+uniform vec4 uLightRect;
+varying vec3 vWPos;
+varying vec3 vWNrm;`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+if (uNight > 0.5) {
+  vec3 lamp = textureLod(tNight, (vWPos.xz + vWNrm.xz * 0.6 - uLightRect.xy) * uLightRect.zw, 0.0).rgb;
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * (lamp * (1.1 + 0.6 * max(vWNrm.y, 0.0)) + vec3(0.06, 0.065, 0.085));
+}`)
+  }
+}
 
 export interface WorldMaterialOptions {
   textures: THREE.DataArrayTexture
   light: THREE.Texture
+  night: THREE.Texture
   rect: Rect
   skyReflection: THREE.Color
 }
@@ -425,6 +477,8 @@ export function createWorldMaterial(o: WorldMaterialOptions) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.tArr = { value: o.textures }
     shader.uniforms.tLight = { value: o.light }
+    shader.uniforms.tNight = { value: o.night }
+    shader.uniforms.uNight = worldNight
     shader.uniforms.uLightRect = { value: lightRect(o.rect) }
     shader.uniforms.uSkyRefl = { value: o.skyReflection }
     shader.uniforms.uTime = worldTime
@@ -445,7 +499,7 @@ export function createWorldMaterial(o: WorldMaterialOptions) {
 
 // Material for models built in Blender (Empress Market): their textures, plus a light map baked on the
 // second UV set (red: sunlight reaching the surface, green: sky light) and the street shadows of other buildings.
-export function createModelMaterial(src: THREE.MeshStandardMaterial, bake: THREE.Texture, light: THREE.Texture, rect: Rect, skyReflection: THREE.Color, anisotropy: number) {
+export function createModelMaterial(src: THREE.MeshStandardMaterial, bake: THREE.Texture, light: THREE.Texture, night: THREE.Texture, rect: Rect, skyReflection: THREE.Color, anisotropy: number) {
   const mat = new THREE.MeshLambertMaterial({ name: src.name, color: src.color, map: src.map, normalMap: src.normalMap, aoMap: bake })
   mat.normalScale.copy(src.normalScale)
   bake.channel = 1
@@ -454,6 +508,8 @@ export function createModelMaterial(src: THREE.MeshStandardMaterial, bake: THREE
   const glass = src.name === 'EM_Glass'
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.tLight = { value: light }
+    shader.uniforms.tNight = { value: night }
+    shader.uniforms.uNight = worldNight
     shader.uniforms.uLightRect = { value: lightRect(rect) }
     shader.uniforms.uSkyRefl = { value: skyReflection }
     shader.vertexShader = shader.vertexShader
@@ -467,17 +523,20 @@ export function createModelMaterial(src: THREE.MeshStandardMaterial, bake: THREE
         reflectedLight.directDiffuse *= baked.r * mix(gl.r, 1.0, smoothstep(0.8, 9.0, vWPos.y)) * mix(0.8, 1.0, baked.g);
         reflectedLight.indirectDiffuse *= baked.g * mix(0.75, 1.0, gl.g);
         ${glass ? `float fres = pow(1.0 - max(dot(normalize(cameraPosition - vWPos), normalize(vWNrm)), 0.0), 3.0);
-        reflectedLight.indirectDiffuse += uSkyRefl * (0.04 + 0.3 * fres) * baked.g;` : ''}`)
+        reflectedLight.indirectDiffuse += uSkyRefl * (0.04 + 0.3 * fres) * baked.g;` : ''}
+        if (uNight > 0.5) reflectedLight.indirectDiffuse += diffuseColor.rgb * (lampLight(vWPos, normalize(vWNrm)) * 1.7 + vec3(1.0, 0.72, 0.42) * 0.32 * baked.g); // floodlit`)
   }
   mat.customProgramCacheKey = () => 'jhapta-model' + (glass ? '-glass' : '')
   return mat
 }
 
 // Textured material (signs, clock faces) that still takes the baked street shadows.
-export function createDecalMaterial(map: THREE.Texture, light: THREE.Texture, rect: Rect) {
+export function createDecalMaterial(map: THREE.Texture, light: THREE.Texture, night: THREE.Texture, rect: Rect) {
   const mat = new THREE.MeshLambertMaterial({ map })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.tLight = { value: light }
+    shader.uniforms.tNight = { value: night }
+    shader.uniforms.uNight = worldNight
     shader.uniforms.uLightRect = { value: lightRect(rect) }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
@@ -487,7 +546,8 @@ export function createDecalMaterial(map: THREE.Texture, light: THREE.Texture, re
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec4 gl = groundLight(vWPos.xz + vWNrm.xz * 0.7);
         reflectedLight.directDiffuse *= mix(gl.r, 1.0, smoothstep(0.8, 9.0, vWPos.y));
-        reflectedLight.indirectDiffuse *= mix(0.75, 1.0, gl.g);`)
+        reflectedLight.indirectDiffuse *= mix(0.75, 1.0, gl.g);
+        if (uNight > 0.5) reflectedLight.indirectDiffuse += diffuseColor.rgb * (lampLight(vWPos, normalize(vWNrm)) * 1.7 + 0.3); // lit signs`)
   }
   mat.customProgramCacheKey = () => 'jhapta-decal'
   return mat

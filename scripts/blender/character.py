@@ -62,6 +62,28 @@ CHARACTERS = {
         recolor={'male_casualsuit06': (0.6, 0.7, 0.72)},  # white T-shirt dyed hospital-gown blue-green
         skin_size=1024,
     ),
+    'ammi': dict(  # Shani's mother, about 48: shalwar kameez and a dupatta (scenes 3 and 6)
+        phenotype=dict(gender=0.0, age=0.72, muscle=0.35, weight=0.62, proportions=0.5, height=0.42, cupsize=0.55, firmness=0.45,
+                       race=dict(caucasian=0.75, african=0.15, asian=0.10)),
+        skin='middleage_caucasian_female.mhmat', skin_tint=(0.78, 0.65, 0.56),
+        eyes='high-poly.mhclo', eye_texture='brown_eye.png',
+        eyebrows='eyebrow010.mhclo', eyelashes='eyelashes02.mhclo', hair='ponytail01.mhclo', hair_tint=(0.3, 0.28, 0.27),
+        teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
+        clothes=['female_casualsuit02.mhclo', 'shoes05.mhclo'],
+        recolor={'female_casualsuit02': (0.42, 0.52, 0.48)}, kameez=(0.42, 0.52, 0.48), long=True, dupatta=(0.86, 0.8, 0.68),
+        skin_size=1024,
+    ),
+    'rukhsana': dict(  # Inspector Rukhsana, about 35: a plain khaki uniform (fictional, no real force's insignia)
+        phenotype=dict(gender=0.0, age=0.6, muscle=0.5, weight=0.48, proportions=0.6, height=0.56, cupsize=0.5, firmness=0.5,
+                       race=dict(caucasian=0.75, african=0.15, asian=0.10)),
+        skin='young_caucasian_female2.mhmat', skin_tint=(0.76, 0.63, 0.54),
+        eyes='high-poly.mhclo', eye_texture='brown_eye.png',
+        eyebrows='eyebrow003.mhclo', eyelashes='eyelashes02.mhclo', hair='ponytail01.mhclo', hair_tint=(0.22, 0.2, 0.19),
+        teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
+        clothes=['female_elegantsuit01.mhclo', 'shoes06.mhclo'],
+        recolor={'female_elegantsuit01': (0.6, 0.54, 0.38)},
+        skin_size=1024,
+    ),
 }
 
 # Street people: one draw call each (low-poly eyes; no brows, lashes, teeth or face keys; every mesh decimated; all
@@ -90,6 +112,10 @@ CROWD = {
                    skin='young_caucasian_female.mhmat', skin_tint=(0.76, 0.63, 0.55), hair='braid01.mhclo', hair_tint=(0.3, 0.28, 0.27),
                    clothes=['female_casualsuit01.mhclo', 'shoes05.mhclo'], recolor={'female_casualsuit01': (0.66, 0.3, 0.38)}, kameez=(0.66, 0.3, 0.38),
                    long=True, dupatta=(0.88, 0.82, 0.66)),
+    'jaggu': dict(phenotype=dict(gender=1.0, age=0.5, muscle=0.72, weight=0.5, proportions=0.55, height=0.56, cupsize=0.5, firmness=0.5,
+                                 race=dict(caucasian=0.65, african=0.25, asian=0.1)),  # Seth's right hand: all in black
+                  skin='young_caucasian_male2.mhmat', skin_tint=(0.68, 0.55, 0.46), hair='short03.mhclo', hair_tint=(0.2, 0.19, 0.18),
+                  clothes=['male_casualsuit04.mhclo', 'shoes02.mhclo'], recolor={'male_casualsuit04': (0.13, 0.13, 0.14)}),
 }
 for spec in CROWD.values():
     spec.update(crowd=True, eyes='low-poly.mhclo', eye_texture='brown_eye.png', eyebrows='', eyelashes='', teeth='', tongue='', skin_size=512)
@@ -406,6 +432,22 @@ def crowd_garments(name, spec, rig, suit, tiles):
     return out
 
 
+def hero_garments(name, spec, rig):
+    """The kameez and dupatta on a full-detail character: each its own cloth material."""
+    if not (spec.get('kameez') or spec.get('dupatta')):
+        return
+    suit = next(o for o in rig.children if o.type == 'MESH' and kind_of(o) == 'clothes' and 'shoe' not in o.name.lower())
+    for ob in crowd_garments(name, spec, rig, suit, {'kameez': (0.0, 0.0, 1.0), 'dupatta': (0.0, 0.0, 1.0)}):
+        key = ob.name.split('_')[-1]
+        im = bpy.data.images.new(f'{name}_{key}', 128, 128, alpha=True)
+        im.pixels = fabric(spec[key]).ravel().tolist()
+        path = os.path.join(BUILD, f'{name}_{key}.png')
+        im.filepath_raw = path
+        im.file_format = 'PNG'
+        im.save()
+        ob.data.materials.append(game_material(f'{name}_{key}', bpy.data.images.load(path, check_existing=False), None, 0.85))
+
+
 def build_atlas(name, spec, rig, size=1024):
     """Packs every mesh's texture into one atlas, remaps the UVs, joins the meshes: one draw call."""
     tiles = {'body': (0.0, 0.5, 0.5), 'suit': (0.5, 0.5, 0.5), 'hair': (0.0, 0.25, 0.25), 'shoes': (0.25, 0.25, 0.25),
@@ -554,6 +596,9 @@ def main(name):
             if m.type != 'ARMATURE':
                 ob.modifiers.remove(m)
     make_materials(name, spec, rig)
+    if not spec.get('crowd'):
+        os.makedirs(BUILD, exist_ok=True)
+        hero_garments(name, spec, rig)
     if spec.get('crowd'):
         for ob in [o for o in rig.children if o.type == 'MESH']:
             if ob.data.shape_keys:

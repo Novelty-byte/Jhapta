@@ -1,7 +1,7 @@
 // Compresses the characters built in Blender (scripts/blender/character.py writes ../assets-raw/build/characters/<name>.glb)
 // into public/characters/<name>.glb: animation keys resampled, data quantized, and the face shape keys stored
 // sparsely (each one moves only part of the face, so only the moved vertices are kept).
-// Run after the Blender script: node scripts/build-characters.mjs [name ...] (street people: crowd1 ... crowd5)
+// Run after the Blender script: node scripts/build-characters.mjs [name ...] (low-poly: crowd1 ... crowd5, jaggu)
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import { prune, dedup, quantize, resample, sparse, textureCompress } from '@gltf-transform/functions'
@@ -25,7 +25,7 @@ for (const name of NAMES) {
   // morph targets stay float: quantize() zeroes the sparse ones Blender writes
   await doc.transform(resample(), prune(), dedup(), quantize({ patternTargets: /^$/ }), sparse({ ratio: 1 / 3 }))
   // street people (one atlas, alpha for the hair): WebP keeps them small
-  if (name.startsWith('crowd')) await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 88 }))
+  if (name.startsWith('crowd') || name === 'jaggu') await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 88 }))
   const glb = await io.writeBinary(doc)
   await io.write(fileURLToPath(new URL(`${name}.glb`, OUT)), doc)
   console.log(`${name}.glb ${(glb.byteLength / 1024).toFixed(0)} KB`)

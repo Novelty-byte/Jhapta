@@ -72,6 +72,10 @@ export class Minimap {
     this.ctx = this.el.getContext('2d')!
   }
 
+  show(on: boolean) {
+    this.el.hidden = !on
+  }
+
   // x, z: player; yaw: camera yaw; heading: player heading; metresAcross: zoom; bike: bike position or null;
   // goal: the mission marker or null (both stay on the rim when out of range).
   draw(x: number, z: number, yaw: number, heading: number, metresAcross: number, bike: [number, number] | null, goal: [number, number] | null = null) {

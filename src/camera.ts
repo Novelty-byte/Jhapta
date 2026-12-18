@@ -12,7 +12,7 @@ export class FollowCam {
   private started = false
 
   private camera: THREE.PerspectiveCamera
-  private col: Collision
+  col: Collision // swapped when the level changes
 
   constructor(camera: THREE.PerspectiveCamera, col: Collision) {
     this.camera = camera

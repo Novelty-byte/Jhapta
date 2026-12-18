@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { nightCharacter } from '../world/material'
 
 // People built in Blender with MPFB (scripts/blender/character.py): MakeHuman bodies on the game_engine
 // skeleton (pelvis, spine_01..03, upperarm_l, thigh_r, index_01_l ...), with the Quaternius clips retargeted
@@ -12,6 +13,10 @@ export interface CharacterAsset {
 
 export async function loadCharacter(url: string): Promise<CharacterAsset> {
   const gltf = await new GLTFLoader().loadAsync(url)
+  gltf.scene.traverse((o) => {
+    const m = (o as THREE.Mesh).material
+    if (m) for (const x of Array.isArray(m) ? m : [m]) nightCharacter(x)
+  })
   return { scene: gltf.scene, clips: gltf.animations }
 }
 

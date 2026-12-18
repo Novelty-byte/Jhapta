@@ -67,7 +67,7 @@ export const SCENE2: StoryScene = {
 
 // --- places, found once on the real map (snapped to open road or footpath) ---
 let places: Record<string, [number, number]> | null = null
-function findPlaces(g: Game) {
+export function findPlaces(g: Game) {
   if (places) return places
   const [tx, tz] = g.tower
   const spawn: [number, number] = [tx - 55.6, tz + 62.8] // the footpath by Empress Market, where the game starts
@@ -96,7 +96,7 @@ const pose = (p: [number, number], h: number, ride: boolean): Pose => ({ x: p[0]
 
 // --- props: the bag, the naka at Regal Chowk ---
 let bagMesh: THREE.Object3D | null = null
-function bag(g: Game, where: 'ground' | 'bike', p?: [number, number]) {
+export function bag(g: Game, where: 'ground' | 'bike', p?: [number, number]) {
   if (!bagMesh) {
     const m = new THREE.MeshStandardMaterial({ color: 0x1d2a3e, roughness: 0.8 })
     const b = new THREE.Group()
@@ -118,7 +118,7 @@ function bag(g: Game, where: 'ground' | 'bike', p?: [number, number]) {
     bagMesh.rotation.set(0, 0.6, 0)
   }
 }
-function pickUp(g: Game) {
+export function pickUp(g: Game) {
   sting('pickup')
   bag(g, 'bike')
   g.player.avatar.play('Interact', 0.1, 1.6)

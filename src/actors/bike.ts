@@ -142,6 +142,12 @@ export class Bike {
   bump = 0 // set on a wall hit, 0..1
 
   private beacon: THREE.Mesh[] = []
+  // As the Suzuki pickup (mission 5): the same handling with a van's body, size and top speed.
+  private van: THREE.Object3D | null = null
+  private reach = [0.55, 0.5]
+  private radii = [0.36, 0.34, 0.32]
+  private top = MAX_SPEED
+  side = 0.75 // how far beside it the rider stands when off
 
   // paint: tank and mudguards; beacon: a red and blue flashing lamp on the carrier (police bikes, no insignia)
   constructor(material: THREE.Material, paint = RED, beacon = false) {
@@ -173,6 +179,25 @@ export class Bike {
         this.beacon.push(m)
       }
     }
+  }
+
+  // The pickup body (local +x forward, ground at 0), or null for the bike again. The rider sits hidden in the cab.
+  setVan(model: THREE.Object3D | null) {
+    this.van?.removeFromParent()
+    this.van = model
+    this.lean.visible = !model
+    this.shadow.visible = !model
+    if (model) {
+      model.rotation.y = -Math.PI / 2
+      this.root.add(model)
+    }
+    this.reach = model ? [1.2, 1.2] : [0.55, 0.5]
+    this.radii = model ? [0.8, 0.8, 0.8] : [0.36, 0.34, 0.32]
+    this.top = model ? 15 : MAX_SPEED
+    this.side = model ? 1.45 : 0.75
+  }
+  get isVan() {
+    return this.van !== null
   }
 
   // Flashes the beacon (t in seconds).
@@ -211,7 +236,7 @@ export class Bike {
     // Throttle while rolling back stops the bike first (quickly), and the brake runs on into reverse.
     if (thr > 0) {
       if (vf < 0) vf = Math.min(0, vf + thr * 9 * dt)
-      else vf += thr * 3.4 * Math.max(0, 1 - Math.pow(vf / MAX_SPEED, 2)) * dt
+      else vf += thr * 3.4 * Math.max(0, 1 - Math.pow(vf / this.top, 2)) * dt
     }
     if (brk > 0) {
       if (vf > 0.3) vf -= brk * 7.5 * dt
@@ -260,13 +285,14 @@ export class Bike {
     this.x += this.vx * dt
     this.z += this.vz * dt
     // three overlapping circles, so a wall corner can't slip in between them
-    const front = { x: this.x + nfx * 0.55, z: this.z + nfz * 0.55 }
+    const [rf, rb] = this.reach, [cf, cm, cb] = this.radii
+    const front = { x: this.x + nfx * rf, z: this.z + nfz * rf }
     const mid = { x: this.x, z: this.z }
-    const back = { x: this.x - nfx * 0.5, z: this.z - nfz * 0.5 }
+    const back = { x: this.x - nfx * rb, z: this.z - nfz * rb }
     const f0x = front.x, f0z = front.z, b0x = back.x, b0z = back.z
-    col.resolve(front, 0.36)
-    col.resolve(mid, 0.34)
-    col.resolve(back, 0.32)
+    col.resolve(front, cf)
+    col.resolve(mid, cm)
+    col.resolve(back, cb)
     // the largest push wins along each axis, so one circle in a wall isn't averaged away by the others
     const pick = (...v: number[]) => v.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0)
     const px = pick(front.x - f0x, mid.x - this.x, back.x - b0x), pz = pick(front.z - f0z, mid.z - this.z, back.z - b0z)

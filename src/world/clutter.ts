@@ -1,12 +1,12 @@
 import { GeoBuilder, rng } from './builder'
-import { heap, litter, tree, tuft } from './details'
+import { heap, litter, tree, tuft, type Foliage } from './details'
 import { ROAD, WALK, type Surface } from './surface'
 import type { Collision } from './collision'
 import type { MapData } from './mapdata'
 
 // Street-level mess and green: rubbish heaps and litter at shop fronts, litter and weeds in the gutters,
 // weeds at wall bases, trees on wide footpaths and in the green patches. Trunks are added to the collision.
-export function buildClutter(map: MapData, worldTile: (x: number, z: number) => GeoBuilder, nearTile: (x: number, z: number) => GeoBuilder, surface: Surface, col: Collision) {
+export function buildClutter(map: MapData, worldTile: (x: number, z: number) => GeoBuilder, nearTile: (x: number, z: number) => GeoBuilder, surface: Surface, col: Collision, leaves: Foliage) {
   const rnd = rng(0.6131)
   const P = map.play
   const inPlay = (x: number, z: number) => x > P.x0 && x < P.x1 && z > P.z0 && z < P.z1
@@ -72,7 +72,7 @@ export function buildClutter(map: MapData, worldTile: (x: number, z: number) => 
             const inner = surface.kind(tx - nx * 1.0, tz - nz * 1.0) === WALK
             if (!inPlay(tx, tz) || surface.kind(tx, tz) !== WALK || !inner || surface.kind(tx + nx * 1.1, tz + nz * 1.1) !== ROAD) continue
             if (col.inside(tx, tz) || col.inside(tx - nx * 2.5, tz - nz * 2.5)) continue
-            tree(worldTile(tx, tz), tx, 0.17, tz, rnd)
+            tree(worldTile(tx, tz), leaves, tx, 0.17, tz, rnd)
             col.addCircle(tx, tz, 0.3)
           }
         }
@@ -91,7 +91,7 @@ export function buildClutter(map: MapData, worldTile: (x: number, z: number) => 
         const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0)
         if (!inPlay(x, z) || !inGreen(poly, x, z) || surface.kind(x, z) !== 0 || col.inside(x, z)) continue
         if (rnd() < 0.4) {
-          tree(worldTile(x, z), x, 0, z, rnd)
+          tree(worldTile(x, z), leaves, x, 0, z, rnd)
           col.addCircle(x, z, 0.3)
         } else for (let w = 0; w < 2; w++) tuft(nearTile(x, z), x + (rnd() - 0.5) * 1.5, 0, z + (rnd() - 0.5) * 1.5, 0.4 + rnd() * 0.4, rnd)
       }

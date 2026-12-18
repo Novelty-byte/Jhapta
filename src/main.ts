@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { MapControls } from 'three/addons/controls/MapControls.js'
 import './style.css'
-import { AFTERNOON, applyAtmosphere, createSky, patchFog } from './world/atmosphere'
+import { AFTERNOON, NIGHT, applyAtmosphere, createSky, patchFog, setAtmosphere } from './world/atmosphere'
 import { createSkyline } from './world/skyline'
-import { createSaddar, type World } from './world/world'
+import { createSaddar, createWorld, type World } from './world/world'
+import { buildYard } from './world/yard'
 import { loadCharacter, Avatar, type CharacterAsset } from './actors/character'
 import { Bike } from './actors/bike'
 import { Player } from './actors/player'
@@ -19,8 +20,12 @@ import { hideStatus, loadFailed, showStatus } from './ui/status'
 import { Marker } from './missions/marker'
 import { Police } from './missions/police'
 import { ScenePlayer } from './missions/scene'
-import { Story, type Game, type Need } from './missions/runner'
+import { Story, type Game, type Level, type Need } from './missions/runner'
 import { MISSIONS } from './missions/story'
+import { MISSIONS2, useYard } from './missions/act2'
+import { portraitTexture } from './missions/sets'
+import { PhoneUI } from './ui/phone'
+import { showEnding } from './ui/ending'
 import { writeSave } from './missions/save'
 import { buildRoads } from './city/roads'
 import { Traffic, type Source } from './city/traffic'
@@ -46,19 +51,28 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping
 
 const scene = new THREE.Scene()
 const atmo = AFTERNOON
-applyAtmosphere(scene, renderer, atmo)
+const lights = applyAtmosphere(scene, renderer, atmo)
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 1000)
 const sky = createSky(atmo, 950)
 const skyline = createSkyline(atmo.horizon)
 scene.add(sky, skyline)
+// Day (missions 1 to 3, free roam) or night (missions 4 to 6): the haze, the sky, the two lights, the lamps.
+let night = false
+function setNight(on: boolean) {
+  night = on
+  setAtmosphere(scene, renderer, lights, sky, on ? NIGHT : AFTERNOON)
+  ;(skyline.material as THREE.MeshBasicMaterial).color.setScalar(on ? 0.13 : 1)
+  world.setNight(on)
+}
 
+const WORLD_OPTS = { textureSize: phone ? 256 : 512, lightPpm: 0.8 }
 const engine = new EngineSound()
 let world: World
 let shani: CharacterAsset
 let crowd: CharacterAsset[] = [] // street people (low-poly)
 try {
   ;[world, shani, crowd] = await Promise.all([
-    createSaddar(renderer, atmo, { textureSize: phone ? 256 : 512, lightPpm: 0.8 }),
+    createSaddar(renderer, atmo, WORLD_OPTS),
     loadCharacter('/characters/shani.glb'),
     Promise.all([1, 2, 3, 4, 5].map((i) => loadCharacter(`/characters/crowd${i}.glb`))),
     engine.load(),
@@ -126,7 +140,10 @@ if (view === 'top' || view === 'street') {
     showStats()
   })
 } else {
-  const { collision, surface } = world
+  let { collision, surface } = world
+  const saddar = world
+  let keamari: World | null = null
+  let levelName: Level = 'saddar'
   const input = new Input(canvas)
   const bike = new Bike(world.material)
   const avatar = new Avatar(shani)
@@ -135,6 +152,7 @@ if (view === 'top' || view === 'street') {
   scene.add(cats.group)
   const cam = new FollowCam(camera, collision)
   const minimap = new Minimap(world.map, world.tower)
+  let minimapK: Minimap | null = null
 
   // missions: music, captions, HUD, the marker, police, story scenes; people load when a mission needs them
   const music = new Music()
@@ -142,11 +160,26 @@ if (view === 'top' || view === 'street') {
   const hud = new Hud()
   const marker = new Marker()
   const police = new Police(world.material)
+  const crew = new Police(world.material, false) // Tariq's bikers, Jaggu
   const props = new THREE.Group()
-  scene.add(marker.group, police.group, props)
+  scene.add(marker.group, police.group, crew.group, props)
+  const phoneUI = new PhoneUI()
+  const flashEl = document.createElement('div')
+  flashEl.id = 'flash'
+  const holdEl = document.createElement('div')
+  holdEl.id = 'hold'
+  holdEl.hidden = true
+  holdEl.innerHTML = '<i></i>'
+  const actEl = document.createElement('div')
+  actEl.id = 'prompt'
+  actEl.hidden = true
+  document.body.append(flashEl, holdEl, actEl)
   const scenes = new ScenePlayer(camera, captions)
   const assets: Game['assets'] = { shani }
-  const urls: Record<Need, string> = { police: '/characters/police.glb', seth: '/characters/seth.glb', abbu: '/characters/abbu.glb' }
+  const urls: Record<Need, string> = {
+    police: '/characters/police.glb', seth: '/characters/seth.glb', abbu: '/characters/abbu.glb',
+    ammi: '/characters/ammi.glb', rukhsana: '/characters/rukhsana.glb', jaggu: '/characters/jaggu.glb',
+  }
   async function need(names: Need[]) {
     const missing = names.filter((n) => !assets[n])
     if (!missing.length) return
@@ -154,6 +187,10 @@ if (view === 'top' || view === 'street') {
     try {
       const got = await Promise.all(missing.map((n) => loadCharacter(urls[n])))
       missing.forEach((n, i) => (assets[n] = got[i]))
+      // Ammi's dupatta tube reads as a poncho from most angles: she wears the kameez alone
+      assets.ammi?.scene.traverse((o) => {
+        if (o.name.includes('dupatta')) o.visible = false
+      })
       police.asset = assets.police ?? null
       hideStatus()
     } catch (err) {
@@ -161,8 +198,74 @@ if (view === 'top' || view === 'street') {
       throw err
     }
   }
-  const game: Game = { player, bike, cam, collision, surface, material: world.material, police, marker, captions, music, hud, scenes, props, assets, need, tower: [tx, tz] }
-  const story = new Story(game, MISSIONS)
+  const roads = buildRoads(world.map, collision, surface)
+  // the two areas: Saddar, and Keamari (built the first time mission 6 needs it, with the container yard)
+  async function level(name: Level) {
+    if (name === levelName) return
+    if (name === 'keamari' && !keamari) {
+      showStatus('Keamari load ho raha hai… <small>(Loading Keamari…)</small>')
+      try {
+        keamari = await createWorld('keamari', renderer, atmo, WORLD_OPTS)
+        useYard(buildYard(keamari))
+        minimapK = new Minimap(keamari.map, null)
+        scene.add(keamari.group)
+        await renderer.compileAsync(scene, camera)
+        scene.remove(keamari.group)
+        hideStatus()
+      } catch (err) {
+        loadFailed(err)
+        throw err
+      }
+    }
+    scene.remove(world.group)
+    // the bike and the chasers are lit by the world they ride in
+    const from = world.material, to = (name === 'keamari' ? keamari! : saddar).material
+    for (const root of [bike.root, police.group, crew.group])
+      root.traverse((o) => {
+        if ((o as THREE.Mesh).material === from) (o as THREE.Mesh).material = to
+      })
+    police.material = crew.material = to
+    world = name === 'keamari' ? keamari! : saddar
+    scene.add(world.group)
+    levelName = game.levelName = name
+    collision = game.collision = world.collision
+    surface = game.surface = world.surface
+    game.material = world.material
+    cam.col = collision
+    const city = name === 'saddar'
+    for (const g of [traffic.group, people.group, snatch.group, cats.group]) g.visible = city
+    minimap.show(city)
+    minimapK?.show(!city)
+    world.setNight(night)
+    // until a mission puts him somewhere: Empress Market, or outside the yard
+    const at = city ? [sx, sz] : [world.map.play.x0 + 40, world.map.play.z0 + 40]
+    player.reset(at[0], at[1], face, false, surface, collision)
+  }
+  let portrait: THREE.Texture | null = null
+  const game: Game = {
+    player, bike, cam, collision, surface, material: world.material, police, marker, captions, music, hud, scenes, props, assets, need, tower: [tx, tz],
+    crowd, crew, roads, input, phone: phoneUI, levelName, level, setNight, scene,
+    prompt(a) {
+      actEl.hidden = !a
+      input.show('action', !!a)
+      if (!a) return
+      actEl.innerHTML = `<b>${input.touch ? a[2] : 'F'}</b>${a[0]}<small>${a[1]}</small>`
+      input.label('action', a[2])
+    },
+    hold(k) {
+      holdEl.hidden = k === null
+      if (k !== null) holdEl.querySelector('i')!.style.width = `${Math.round(k * 100)}%`
+    },
+    flash() {
+      flashEl.classList.add('on')
+      requestAnimationFrame(() => requestAnimationFrame(() => flashEl.classList.remove('on')))
+    },
+    ending: () => showEnding(),
+    menu: () => void menu(true),
+    portrait: () => (portrait ??= portraitTexture(renderer, shani, assets.ammi!)),
+    light: (x, z, r) => world.paintLight(x, z, r, '255,214,150', 0.55),
+  }
+  const story = new Story(game, [...MISSIONS, ...MISSIONS2])
   police.onCaught = () => {
     if (story.mission) return story.fail(['Pakde gaye!', 'Busted! Back to the checkpoint.'])
     // free roam: let off with a warning
@@ -170,10 +273,10 @@ if (view === 'top' || view === 'street') {
     hud.show('Pakde gaye!', 'Caught! Let off with a warning this time.', 'bad')
   }
   police.onTouch = () => story.fail(['Police se takra gaye!', 'You ran into the police!'])
+  crew.onCaught = () => story.fail(['Pakde gaye!', 'They caught you! Back to the checkpoint.'])
 
   // the living city (plan section 4): traffic, street people and vendors, snatchers, street sounds
   worldSway.value = phone ? 0 : 1
-  const roads = buildRoads(world.map, collision, surface)
   const traffic = new Traffic(world.material, roads)
   const people = new People(roads, world.stalls, collision, surface)
   const snatch = new Snatch(world.material, roads, people)
@@ -254,7 +357,7 @@ if (view === 'top' || view === 'street') {
     const items: MenuItem[] = []
     if (story.mission) items.push({ id: 'restart', label: ['Checkpoint se dobara', 'Restart from the checkpoint'] }, { id: 'quit', label: ['Mission chhodo', 'Quit the mission'] })
     else if (s.at) items.push({ id: 'continue', label: ['Jaari rakho', 'Continue'] })
-    MISSIONS.forEach((m, i) => items.push({ id: m.id, label: [`${i + 1}. ${m.name[0]}`, `Mission ${i + 1}: ${m.name[1]}`], done: s.done.includes(m.id) }))
+    story.list.forEach((m, i) => items.push({ id: m.id, label: [`${i + 1}. ${m.name[0]}`, `Mission ${i + 1}: ${m.name[1]}`], done: s.done.includes(m.id) }))
     if (first) items.push({ id: 'roam', label: ['Saddar mein ghoomo', 'Free roam'] })
     const id = await openMenu(first ? ['Kahani chuno', 'Choose a chapter'] : ['Menu', 'Pause'], items, !first)
     paused = false
@@ -272,12 +375,15 @@ if (view === 'top' || view === 'street') {
   if (debug) {
     Object.assign(window, {
       jhapta: {
-        camera, world, player, bike, cam, input, cats, story, police, music, scenes, traffic, people, snatch, roads,
+        camera, renderer, world, player, bike, cam, input, cats, story, police, crew, music, scenes, traffic, people, snatch, roads, game,
+        level: (n: Level) => level(n),
+        keamari: () => keamari,
         teleport(x: number, z: number) {
           if (player.riding) bike.place(x, z, bike.heading, surface.height(x, z))
           else player.place(x, z, player.heading, surface)
         },
         heat: (n: number) => police.setHeat(n),
+        night: (on: boolean) => setNight(on),
         mission: (id: string, step = 0) => story.start(id, step),
       },
     })
@@ -294,8 +400,15 @@ if (view === 'top' || view === 'street') {
       dt *= 0.3
     }
     input.update()
+    const inCity = scenes.inCity // a story scene set in the open world: the city keeps drawing, Shani is an actor
+    player.avatar.root.visible = bike.root.visible = !inCity
     if (scenes.playing) {
       engine.stop()
+      if (inCity) {
+        world.update(camera.position)
+        sky.position.copy(camera.position)
+        skyline.position.set(camera.position.x, 0, camera.position.z)
+      }
       street.update(dt, camera, player.x, player.z, sources, false)
       scenes.update(dt)
       renderer.render(scenes.active!, camera)
@@ -305,8 +418,9 @@ if (view === 'top' || view === 'street') {
     }
     if (!paused) {
       player.update(dt, input, cam.yaw, collision, surface)
+      const city = levelName === 'saddar'
       // traffic and people in the way
-      const hit = traffic.collide(player.riding ? bike : player, player.riding ? 0.75 : 0.35)
+      const hit = !city ? -1 : traffic.collide(player.riding ? bike : player, player.riding ? 0.75 : 0.35)
       if (hit >= 0 && player.riding && Math.abs(bike.speed) > 2 && knock <= 0) {
         knock = 0.6
         bike.vx *= 0.5
@@ -315,21 +429,27 @@ if (view === 'top' || view === 'street') {
         cam.shake = 0.35
         thud()
       }
-      if (!player.riding) people.push(player.x, player.z, 0.35)
+      if (!player.riding && city) people.push(player.x, player.z, 0.35)
       const pr = { x: player.x, z: player.z, speed: player.riding ? bike.speed : player.speed, heading: player.riding ? bike.heading : player.heading }
-      traffic.update(dt, { x: player.x, z: player.z, r: player.riding ? 0.8 : 0.4 }, people.obstacles(walkers), camera, collision, surface)
-      people.update(dt, pr, camera, player.riding)
-      snatch.update(dt, { ...pr, riding: player.riding }, !story.mission && !scenes.playing, collision, surface)
+      if (city) {
+        traffic.update(dt, { x: player.x, z: player.z, r: player.riding ? 0.8 : 0.4 }, people.obstacles(walkers), camera, collision, surface)
+        people.update(dt, pr, camera, player.riding)
+        snatch.update(dt, { ...pr, riding: player.riding }, !story.mission && !scenes.playing, collision, surface)
+      }
       if (chasing && !snatch.busy) {
         chasing = false
         if (!story.mission) hud.objective(null)
       }
       const vx = player.riding ? bike.vx : player.vx, vz = player.riding ? bike.vz : player.vz
       police.update(dt, t, { x: player.x, z: player.z, speed: player.speed, vx, vz }, collision, surface)
-      if (player.riding) police.push(bike.x, bike.z)
+      crew.update(dt, t, { x: player.x, z: player.z, speed: player.speed, vx, vz }, collision, surface)
+      if (player.riding) {
+        police.push(bike.x, bike.z)
+        crew.push(bike.x, bike.z)
+      }
       story.update(dt)
     }
-    cats.update(dt, player.x, player.z, player.speed)
+    if (levelName === 'saddar') cats.update(dt, player.x, player.z, player.speed)
     marker.update(t)
     target.set(player.x, player.y, player.z)
     cam.update(dt, target, player.heading, player.riding ? bike.speed : player.speed, player.riding, input.look, performance.now() - input.lastLook)
@@ -337,7 +457,7 @@ if (view === 'top' || view === 'street') {
     if (player.state === 'ride') engine.start()
     else if (player.state === 'walk') engine.stop()
     engine.update(bike.rpm, bike.throttle)
-    street.update(dt, camera, player.x, player.z, traffic.sources(sources), !paused)
+    street.update(dt, camera, player.x, player.z, levelName === 'saddar' ? traffic.sources(sources) : [], !paused)
     bubble.update(camera)
 
     // HUD
@@ -349,7 +469,7 @@ if (view === 'top' || view === 'street') {
     speedo.hidden = player.state !== 'ride'
     if (!speedo.hidden) speedo.textContent = `${Math.round(Math.abs(bike.speed) * 3.6)} km/h`
     input.label('run', player.riding ? 'Brake' : 'Run')
-    minimap.draw(player.x, player.z, cam.yaw, player.heading, player.riding ? 220 + Math.abs(bike.speed) * 6 : 160, player.riding ? null : [bike.x, bike.z], marker.visible ? [marker.x, marker.z] : snatch.phase === 'flee' ? [snatch.x, snatch.z] : null)
+    ;(levelName === 'saddar' ? minimap : minimapK!).draw(player.x, player.z, cam.yaw, player.heading, player.riding ? 220 + Math.abs(bike.speed) * 6 : 160, player.riding ? null : [bike.x, bike.z], marker.visible ? [marker.x, marker.z] : snatch.phase === 'flee' ? [snatch.x, snatch.z] : null)
 
     world.update(camera.position)
     sky.position.copy(camera.position)

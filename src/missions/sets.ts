@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { URDU_FONT } from '../world/signs'
+import { Avatar, type CharacterAsset } from '../actors/character'
 
 // Small sets for the story scenes, built in code, each its own THREE.Scene with its own light:
-// a hospital ward at night (scene 1), Shani's phone repair stall at night (scene 1), Seth's warehouse (scene 2).
-// Floor at y = 0. All names on boards are fictional.
-export type SetName = 'hospital' | 'stall' | 'godown'
+// a hospital ward at night (scene 1), Shani's phone repair stall at night (scenes 1, 3 and 6), Seth's warehouse
+// (scene 2), a police station room (scene 6). Floor at y = 0. All names on boards are fictional.
+export type SetName = 'hospital' | 'stall' | 'godown' | 'station'
 
 function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat: [number, number] = [1, 1]) {
   const c = document.createElement('canvas')
@@ -274,7 +275,77 @@ function stall() {
     sp.scale.setScalar(1.2 + Math.random())
     s.add(sp)
   }
+  // scene 3: Seth's batch of phones on the counter, one of them lit (its lock screen set by scene 3)
+  const batch = new THREE.Group()
+  batch.name = 'batch'
+  batch.visible = false
+  const dark = [0x111214, 0x1a1c20, 0x0d0e10]
+  for (let i = 0; i < 9; i++) {
+    const ph = phoneMesh(dark[i % 3])
+    ph.position.set(-0.62 + (i % 5) * 0.14 + (Math.random() - 0.5) * 0.02, 1.175 + Math.floor(i / 5) * 0.009, 0.0 + Math.floor(i / 5) * 0.17 + (Math.random() - 0.5) * 0.04)
+    ph.rotation.y = (Math.random() - 0.5) * 0.5
+    batch.add(ph)
+  }
+  const lock = phoneMesh(0xffffff)
+  lock.name = 'lock'
+  lock.position.set(-0.12, 1.18, 0.1)
+  lock.rotation.y = Math.PI + 0.12
+  batch.add(lock)
+  s.add(batch)
   return s
+}
+
+// The lock-screen photo on one of the stolen phones (scene 3): Shani and Ammi smiling, rendered once into a
+// texture with the time over it, like a phone's lock screen.
+export function portraitTexture(renderer: THREE.WebGLRenderer, shani: CharacterAsset, ammi: CharacterAsset) {
+  const rt = new THREE.WebGLRenderTarget(256, 512, { samples: 4 })
+  rt.texture.colorSpace = THREE.SRGBColorSpace
+  const s = new THREE.Scene()
+  s.background = tex(64, 256, (g) => {
+    const gr = g.createLinearGradient(0, 0, 0, 256)
+    gr.addColorStop(0, '#f2a66a')
+    gr.addColorStop(0.55, '#f7d39a')
+    gr.addColorStop(0.62, '#6f9fb4')
+    gr.addColorStop(1, '#3d6e86')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 64, 256)
+  })
+  const a = new Avatar(shani, 1.74), b = new Avatar(ammi, 1.6)
+  a.root.position.set(-0.2, 0, 0)
+  b.root.position.set(0.2, 0, 0.05)
+  a.root.rotation.y = 0.25
+  b.root.rotation.y = -0.2
+  a.expression('smile')
+  b.expression('smile')
+  s.add(a.root, b.root, new THREE.HemisphereLight(0xfff1dc, 0x6b5a48, 2.2))
+  const sun = new THREE.DirectionalLight(0xffd2a0, 2.2)
+  sun.position.set(-1, 2, 3)
+  s.add(sun)
+  a.update(0.5)
+  b.update(0.5)
+  const cam = new THREE.PerspectiveCamera(32, 0.5, 0.1, 20)
+  cam.position.set(0, 1.45, 1.55)
+  cam.lookAt(0, 1.42, 0)
+  // the time and date over the photo
+  const clock = tex(256, 512, (g) => {
+    g.fillStyle = 'rgba(255,255,255,0.95)'
+    g.textAlign = 'center'
+    g.font = '300 76px system-ui, sans-serif'
+    g.fillText('11:52', 128, 110)
+    g.font = '500 20px system-ui, sans-serif'
+    g.fillText('Jumeraat, 18 December', 128, 142)
+    g.font = '600 18px system-ui, sans-serif'
+    g.fillText('⌃  Unlock karne ke liye swipe karein', 128, 488)
+  })
+  const over = new THREE.Mesh(new THREE.PlaneGeometry(1, 2), new THREE.MeshBasicMaterial({ map: clock, transparent: true, depthTest: false }))
+  over.renderOrder = 9
+  over.position.set(0, 1.42, 1.0)
+  over.scale.setScalar(2 * 0.55 * Math.tan((32 * Math.PI) / 360) / 2)
+  s.add(over)
+  renderer.setRenderTarget(rt)
+  renderer.render(s, cam)
+  renderer.setRenderTarget(null)
+  return rt.texture
 }
 
 function godown() {
@@ -357,7 +428,75 @@ function godown() {
   return s
 }
 
-const BUILD: Record<SetName, () => THREE.Scene> = { hospital, stall, godown }
+// A police station room (scene 6): a long table with the recovered phones laid out in rows, a notice board,
+// a tube light. No real force's name or insignia.
+function station() {
+  const s = new THREE.Scene()
+  s.background = new THREE.Color(0x0e1012)
+  const paint = tex(64, 512, (g) => {
+    g.fillStyle = '#c9cdb9'
+    g.fillRect(0, 0, 64, 512)
+    g.fillStyle = '#7f9a86'
+    g.fillRect(0, 330, 64, 182)
+    grime(g, 64, 512, 700, 0.1)
+  }, [8, 1])
+  const tile = tex(256, 256, (g) => {
+    g.fillStyle = '#8d877a'
+    g.fillRect(0, 0, 256, 256)
+    grime(g, 256, 256, 3000, 0.16)
+    g.strokeStyle = 'rgba(40,36,30,0.4)'
+    g.strokeRect(0, 0, 256, 256)
+  }, [10, 10])
+  s.add(new THREE.Mesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), std({ map: tile, roughness: 0.5 })))
+  const pm = std({ map: paint })
+  wall(-4, -2.4, 4, -2.4, 3.2, pm, s)
+  wall(-4, 3, -4, -2.4, 3.2, pm, s)
+  wall(4, -2.4, 4, 3, 3.2, pm, s)
+  wall(4, 3, -4, 3, 3.2, pm, s)
+  // the notice board and a wall clock
+  const board = tex(512, 320, (g) => {
+    g.fillStyle = '#6b4a2c'
+    g.fillRect(0, 0, 512, 320)
+    const papers = ['#f4f0e4', '#e9e3c9', '#f7f7f2', '#efe1c4']
+    for (let i = 0; i < 9; i++) {
+      g.fillStyle = papers[i % 4]
+      const x = 20 + (i % 3) * 165 + Math.random() * 12, y = 18 + Math.floor(i / 3) * 100 + Math.random() * 8
+      g.fillRect(x, y, 130, 82)
+      g.fillStyle = 'rgba(40,40,40,0.55)'
+      for (let l = 0; l < 6; l++) g.fillRect(x + 10, y + 12 + l * 11, 60 + Math.random() * 50, 3)
+      g.fillStyle = '#c0392b'
+      g.beginPath()
+      g.arc(x + 65, y + 4, 4, 0, Math.PI * 2)
+      g.fill()
+    }
+  })
+  box(2.2, 1.35, 0.04, std({ map: board }), -1.4, 1.2, -2.36, s)
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), std({ color: 0xf2efe6 }))
+  face.position.set(1.6, 2.4, -2.37)
+  s.add(face)
+  // the table of recovered phones, with an evidence tag at each end
+  const wood = std({ color: 0x4e3826, roughness: 0.6 })
+  box(2.6, 0.05, 0.9, wood, 0, 0.76, -0.4, s)
+  for (const x of [-1.22, 1.22]) for (const z of [-0.78, -0.02]) box(0.06, 0.76, 0.06, wood, x, 0, z, s)
+  const screens = [0x111214, 0x6aa8ff, 0x1a1c20, 0x9ff0c0, 0x0d0e10, 0xfff3d6]
+  for (let i = 0; i < 40; i++) {
+    const ph = phoneMesh(screens[(i * 7) % screens.length])
+    ph.position.set(-1.12 + (i % 10) * 0.25, 0.816, -0.72 + Math.floor(i / 10) * 0.2)
+    ph.rotation.y = (i % 2 ? 0.04 : -0.04)
+    s.add(ph)
+  }
+  for (const x of [-1.18, 1.18]) box(0.12, 0.002, 0.06, std({ color: 0xf2d04a }), x, 0.812, -0.05, s)
+  // tube light and fill
+  box(1.2, 0.04, 0.06, new THREE.MeshBasicMaterial({ color: 0xf2fbff }), 0, 2.9, -0.4, s)
+  const tube = new THREE.PointLight(0xe8f4ff, 10, 0, 2)
+  tube.position.set(0, 2.7, 0)
+  const fill = new THREE.PointLight(0xffd7a8, 3, 0, 2)
+  fill.position.set(0.6, 1.6, 2.2)
+  s.add(tube, fill, new THREE.HemisphereLight(0x8e96a0, 0x2a241c, 0.8))
+  return s
+}
+
+const BUILD: Record<SetName, () => THREE.Scene> = { hospital, stall, godown, station }
 const built = new Map<SetName, THREE.Scene>()
 export function getSet(name: SetName) {
   let s = built.get(name)

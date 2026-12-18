@@ -5,6 +5,7 @@ import { blobShadow } from '../actors/bike'
 import type { Stall, StallKind } from '../world/street'
 import type { Collision } from '../world/collision'
 import type { Surface } from '../world/surface'
+import { nightCharacter } from '../world/material'
 
 // Street people (plan section 4): about 20 near the player, walking the footpaths, stopping at stalls, jumping
 // out of the way of fast bikes; vendors stand at their carts and call out as you pass. Low-poly crowd models
@@ -107,6 +108,7 @@ export class People {
         const src = m.material as THREE.MeshStandardMaterial
         if (!m.isMesh || !src.isMeshStandardMaterial) return
         m.material = new THREE.MeshLambertMaterial({ map: src.map, color: src.color, alphaTest: 0.5, side: THREE.DoubleSide })
+        nightCharacter(m.material as THREE.Material)
         src.dispose()
       })
     }

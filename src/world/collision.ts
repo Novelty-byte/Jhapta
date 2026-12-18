@@ -9,6 +9,7 @@ export class Collision {
   private circGrid = new Map<number, number[]>()
   private rings: [number, number][][] = []
   private ringGrid = new Map<number, number[]>()
+  private base: [number, number] | null = null // segment and circle counts when mission walls began
 
   private key(ix: number, iz: number) {
     return (ix + 4096) * 8192 + (iz + 4096)
@@ -48,6 +49,25 @@ export class Collision {
     const i = this.circ.length / 3
     this.circ.push(x, z, r)
     this.cells(x - r, z - r, x + r, z + r, (k) => this.push(this.circGrid, k, i))
+  }
+
+  // Mission walls and obstacles: everything added after beginTemp() is taken away by endTemp().
+  beginTemp() {
+    this.endTemp()
+    this.base = [this.seg.length / 4, this.circ.length / 3]
+  }
+  endTemp() {
+    if (!this.base) return
+    const [s, c] = this.base
+    this.base = null
+    if (this.seg.length / 4 > s) {
+      this.seg.length = s * 4
+      for (const a of this.segGrid.values()) for (let i = a.length - 1; i >= 0; i--) if (a[i] >= s) a.splice(i, 1)
+    }
+    if (this.circ.length / 3 > c) {
+      this.circ.length = c * 3
+      for (const a of this.circGrid.values()) for (let i = a.length - 1; i >= 0; i--) if (a[i] >= c) a.splice(i, 1)
+    }
   }
 
   inside(x: number, z: number) {

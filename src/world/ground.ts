@@ -8,7 +8,7 @@ export const KERB = 0.17 // footpath height above the road
 const ASPHALT = new THREE.Color(0.92, 0.9, 0.87)
 const PAVING = new THREE.Color(0.93, 0.88, 0.8)
 const BARE = new THREE.Color(0.8, 0.78, 0.74)
-const GREEN = new THREE.Color(0.7, 0.68, 0.46)
+const GREEN = new THREE.Color(0.92, 0.92, 0.86)
 const KERB_COL = new THREE.Color(0.8, 0.78, 0.74)
 
 function rings(poly: Poly) {
@@ -34,7 +34,7 @@ export function buildGround(map: MapData, worldTile: (x: number, z: number) => G
     }
     flat(t.road, 0, ASPHALT, LAYER.asphalt)
     flat(t.base, 0, BARE, LAYER.concrete)
-    flat(t.green, 0, GREEN, LAYER.dirt)
+    flat(t.green, 0, GREEN, LAYER.grass)
     flat(t.walk, KERB, PAVING, LAYER.paving)
 
     // kerb faces around footpaths, except along the tile's own cut lines

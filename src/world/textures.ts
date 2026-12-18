@@ -12,8 +12,9 @@ export const LAYER = {
   dirt: 7,
   rust: 8,
   corrugated: 9,
+  grass: 10,
 } as const
-const LAYERS = 10
+const LAYERS = 11
 
 // Loads public/tex/world.jpg (layers stacked vertically) into one texture array.
 export async function loadWorldTextures(renderer: THREE.WebGLRenderer, size: number): Promise<THREE.DataArrayTexture> {

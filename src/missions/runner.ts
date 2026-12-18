@@ -13,11 +13,16 @@ import type { Marker } from './marker'
 import type { Police } from './police'
 import type { ScenePlayer, StoryScene } from './scene'
 import { loadSave, writeSave, type Pose } from './save'
+import type { Roads } from '../city/roads'
+import type { Input } from '../ui/input'
+import type { PhoneUI } from '../ui/phone'
 
 // Missions are lists of steps written as data (plan section 4): story scene, mission title, a line of dialogue,
 // go to a place (on foot or on the bike), get on the bike, lose the police. Every step is a checkpoint: failing
 // puts Shani back where the step began. Progress is saved at each checkpoint.
-export type Need = 'police' | 'seth' | 'abbu'
+export type Need = 'police' | 'seth' | 'abbu' | 'ammi' | 'rukhsana' | 'jaggu'
+export type Level = 'saddar' | 'keamari'
+export type Act = [string, string, string] // Roman Urdu, English, the touch button's word
 
 export interface Game {
   player: Player
@@ -34,24 +39,46 @@ export interface Game {
   scenes: ScenePlayer
   props: THREE.Group // mission props, cleared when the mission ends or restarts
   assets: Partial<Record<Need | 'shani', CharacterAsset>>
+  crowd: CharacterAsset[] // street people (Tariq's crew, guards)
   need(names: Need[]): Promise<void>
   tower: [number, number]
+  crew: Police // a gang on bikes: Tariq's men, Jaggu
+  roads: Roads
+  input: Input
+  phone: PhoneUI
+  levelName: Level
+  level(name: Level): Promise<void> // loads (once) and switches to an area; collision, surface etc. follow
+  setNight(on: boolean): void
+  prompt(a: Act | null): void // the action prompt (and touch button)
+  hold(k: number | null): void // progress of a held action, 0..1
+  flash(): void
+  ending(): Promise<'roam' | 'menu'>
+  menu(): void
+  portrait(): THREE.Texture // the lock-screen photo of Shani and Ammi (scene 3)
+  light(x: number, z: number, r: number): void // a pool of light on the ground at night
+  scene: THREE.Scene // the open world's scene (for story scenes set in the city)
 }
 
 export type Step =
-  | { kind: 'scene'; scene: StoryScene; needs: Need[] }
+  | { kind: 'scene'; scene: StoryScene | ((g: Game, s: Story) => StoryScene); needs: Need[] }
   | { kind: 'title'; line: Line }
   | { kind: 'say'; line: Line; wait?: boolean }
   | { kind: 'goto'; at: string; r: number; on?: 'foot' | 'bike'; obj: Pair; done?: (g: Game, s: Story) => void }
   | { kind: 'mount'; obj: Pair }
-  | { kind: 'escape'; from: string; hint: string; heat: number; obj: Pair }
+  | { kind: 'escape'; from: string; hint: string; heat: number; obj: Pair; by?: 'crew' }
+  | { kind: 'text'; who: string; color: string; msg: Pair; wait?: boolean } // a phone message
+  | { kind: 'act'; at: string; r: number; label: Act; obj: Pair; hold?: number; done?: (g: Game, s: Story) => void } // on foot, tap
+  | { kind: 'wait'; obj?: Pair; until: (g: Game, s: Story) => boolean }
+  | { kind: 'end' } // the end screen
 
 export interface Mission {
   id: string
   name: Pair
   theme: Theme
   needs: Need[]
-  start: string // the free-roam marker that starts it
+  start: string // the free-roam marker that starts it (a spot in Saddar)
+  level?: Level // the area it's played in (Saddar if not given)
+  night?: boolean
   steps: Step[]
   spots(g: Game): Record<string, [number, number]>
   pose(g: Game, step: number, spot: (n: string) => [number, number]): Pose // where a step starts without a checkpoint
@@ -101,7 +128,9 @@ export class Story {
   private resolveWait: (() => void) | null = null
   private failing = false
   private armed = false // the free-roam marker only starts a mission once you have walked into it
+  private roaming = false // free roam chosen from the menu: no marker for the next mission
   private ticks: ((dt: number) => void)[] = []
+  flag = false // a mission's own signal to a 'wait' step (the rickshaw has arrived)
 
   constructor(g: Game, missions: Mission[]) {
     this.g = g
@@ -118,8 +147,9 @@ export class Story {
   }
 
   spot(m: Mission, name: string) {
-    let s = this.spotCache.get(m.id)
-    if (!s) this.spotCache.set(m.id, (s = m.spots(this.g)))
+    const key = `${m.id}:${this.g.levelName}`
+    let s = this.spotCache.get(key)
+    if (!s) this.spotCache.set(key, (s = m.spots(this.g)))
     return s[name] ?? [0, 0]
   }
 
@@ -128,17 +158,23 @@ export class Story {
     this.ticks.push(fn)
   }
 
-  async start(id: string, step = 0, pose?: Pose) {
+  async start(id: string, step = 0, pose?: Pose, fromMarker = false) {
     const m = this.missions.find((x) => x.id === id)
     if (!m) return
     const gen = ++this.gen
     this.reset()
+    this.roaming = false
     this.mission = m
     this.step = Math.max(0, Math.min(m.steps.length - 1, step))
     const needs = new Set(m.needs)
     for (const s of m.steps.slice(this.step)) if (s.kind === 'scene') s.needs.forEach((n) => needs.add(n))
     await this.g.need([...needs])
     if (gen !== this.gen) return
+    const level = m.level ?? 'saddar'
+    if (fromMarker && level !== this.g.levelName) pose = undefined // the marker stands in Saddar
+    await this.g.level(level)
+    if (gen !== this.gen) return
+    this.g.setNight(!!m.night)
     this.g.music.play(m.theme)
     this.place(pose ?? m.pose(this.g, this.step, (n) => this.spot(m, n)))
     m.setup(this.g, this.step, this)
@@ -157,12 +193,16 @@ export class Story {
     this.run(gen)
   }
 
-  // Leave the mission: free roam.
-  quit() {
+  // Leave the mission, or choose free roam: ride around with no mission marker (missions start from the menu).
+  // After a mission is passed (roam false) the marker for the next one shows.
+  quit(roam = true) {
     ++this.gen
     this.reset()
     this.mission = null
     this.armed = false
+    this.roaming = roam
+    this.g.setNight(false)
+    void this.g.level('saddar')
     this.g.music.play('roam')
   }
 
@@ -187,6 +227,13 @@ export class Story {
     g.captions.clear()
     g.police.clear()
     g.police.zone = null
+    g.crew.clear()
+    g.crew.zone = null
+    g.collision.endTemp()
+    g.phone.hide()
+    g.prompt(null)
+    g.hold(null)
+    g.bike.setVan(null)
     g.marker.hide()
     g.hud.objective(null)
     g.props.clear()
@@ -229,10 +276,61 @@ export class Story {
     const g = this.g
     const m = this.mission!
     switch (s.kind) {
-      case 'scene':
+      case 'scene': {
         g.hud.hideAll(true)
         g.hud.objective(null)
-        return g.scenes.play(s.scene, g.assets).then(() => g.hud.hideAll(false))
+        const sc = typeof s.scene === 'function' ? s.scene(g, this) : s.scene
+        if (sc.theme) g.music.play(sc.theme)
+        return g.scenes.play(sc, g.assets).then(() => {
+          g.hud.hideAll(false)
+          if (sc.theme && gen === this.gen) g.music.play(m.theme)
+        })
+      }
+      case 'text': {
+        const p = g.phone.message(s.who, s.color, s.msg)
+        return s.wait === false ? Promise.resolve() : p
+      }
+      case 'act': {
+        const [x, z] = this.spot(m, s.at)
+        g.marker.show(x, z, g.surface.height(x, z), s.r)
+        g.hud.objective(s.obj)
+        let t0 = -1
+        return this.until(() => {
+          const p = g.player
+          const near = p.state === 'walk' && Math.hypot(p.x - x, p.z - z) < s.r
+          if (!near) {
+            t0 = -1
+            g.prompt(null)
+            g.hold(null)
+            return false
+          }
+          if (t0 < 0) {
+            g.prompt(s.label)
+            if (g.input.tapped('action')) t0 = performance.now()
+            if (t0 < 0) return false
+            if (!s.hold) return true
+            g.prompt(null)
+          }
+          const k = (performance.now() - t0) / 1000 / s.hold!
+          g.hold(Math.min(1, k))
+          return k >= 1
+        }).then(() => {
+          g.marker.hide()
+          g.prompt(null)
+          g.hold(null)
+          if (gen === this.gen) s.done?.(g, this)
+        })
+      }
+      case 'wait':
+        if (s.obj) g.hud.objective(s.obj)
+        return this.until(() => s.until(g, this))
+      case 'end':
+        g.hud.hideAll(true)
+        g.music.play('end')
+        return g.ending().then((r) => {
+          g.hud.hideAll(false)
+          if (r === 'menu') setTimeout(() => g.menu(), 50)
+        })
       case 'title':
         g.captions.show(s.line)
         return Promise.resolve()
@@ -267,14 +365,15 @@ export class Story {
         const [fx, fz] = this.spot(m, s.from)
         const [hx, hz] = this.spot(m, s.hint)
         const p = g.player
-        g.police.setHeat(s.heat, { x: fx, z: fz, heading: Math.atan2(p.x - fx, p.z - fz) })
-        g.police.zone = { x: hx, z: hz, r: 140 }
+        const pol = s.by === 'crew' ? g.crew : g.police
+        pol.setHeat(s.heat, { x: fx, z: fz, heading: Math.atan2(p.x - fx, p.z - fz) })
+        pol.zone = { x: hx, z: hz, r: 140 }
         g.marker.show(hx, hz, g.surface.height(hx, hz), 6)
         g.hud.objective(s.obj)
         sting('alert')
-        return this.until(() => g.police.heat === 0).then(() => {
+        return this.until(() => pol.heat === 0).then(() => {
           g.marker.hide()
-          g.police.zone = null
+          pol.zone = null
           g.hud.show('Bach gaye!', 'You lost them', 'good')
         })
       }
@@ -287,7 +386,7 @@ export class Story {
     writeSave(this.save)
     sting('pass')
     this.g.hud.show('KAAM HO GAYA', `${m.name[1]}: mission passed`, 'good', 3500)
-    this.quit()
+    this.quit(false)
   }
 
   update(dt: number) {
@@ -299,10 +398,11 @@ export class Story {
       r?.()
     }
     for (const t of this.ticks) t(dt)
-    g.music.setChase(Math.min(1, g.police.heat / 2))
-    g.hud.heat(g.police.heat, g.police.lost)
-    // free roam: the marker for the next mission
-    if (!this.mission && !g.scenes.playing) {
+    const pol = g.crew.heat > g.police.heat ? g.crew : g.police
+    g.music.setChase(Math.min(1, pol.heat / 2))
+    g.hud.heat(pol.heat, pol.lost)
+    // between missions: the marker for the next one (not in free roam chosen from the menu)
+    if (!this.mission && !g.scenes.playing && !this.roaming) {
       const n = this.next
       if (!n) return void g.marker.hide()
       const [x, z] = this.spot(n, n.start)
@@ -311,7 +411,7 @@ export class Story {
       if (d > 5) this.armed = true
       if (this.armed && d < 3) {
         const p = g.player
-        this.start(n.id, 0, { x: p.x, z: p.z, h: p.heading, ride: p.state === 'ride' })
+        this.start(n.id, 0, { x: p.x, z: p.z, h: p.heading, ride: p.state === 'ride' }, true)
       }
     }
   }

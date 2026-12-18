@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { GeoBuilder, STYLE } from './builder'
 import { LAYER } from './textures'
 
-// Small things built into the merged tiles: weeds, potted plants, trees and rubbish.
+// Small things built into the merged tiles: weeds, potted plants, trees (trunks; leaves in one mesh) and rubbish.
 const SOLID = (seed: number): [number, number, number, number] => [LAYER.concrete, STYLE.solid, seed, 0]
 const WEED = [0x5d6b2a, 0x6f7a33, 0x4f5f26, 0x7d7a3c, 0x8a7f4a].map((c) => new THREE.Color(c))
 const LEAF = [0x3f5a24, 0x4a6328, 0x55692d, 0x3a5222].map((c) => new THREE.Color(c))
@@ -23,9 +23,7 @@ const _g = new THREE.Vector3()
 const _h = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
 const BAG_GEO = new THREE.IcosahedronGeometry(1, 0)
-const CLUMP_GEO = new THREE.IcosahedronGeometry(1, 1) // smooth, for tree canopies
 const LUMP_GEO = new THREE.IcosahedronGeometry(1, 0) // faceted, for small bushes and heaps
-const TRUNK_GEO = new THREE.CylinderGeometry(0.7, 1, 1, 6).translate(0, 0.5, 0)
 const BOTTLE_GEO = new THREE.CylinderGeometry(1, 1, 1, 5)
 
 function place(x: number, y: number, z: number, rx: number, ry: number, rz: number, sx: number, sy: number, sz: number) {
@@ -73,21 +71,144 @@ export function pot(geo: GeoBuilder, x: number, y: number, z: number, rnd: () =>
   else tuft(geo, x, y + 0.26, z, 0.5, rnd)
 }
 
-// A neem-like street tree: trunk and a few canopy clumps.
-export function tree(geo: GeoBuilder, x: number, y: number, z: number, rnd: () => number) {
-  const h = 2.6 + rnd() * 1.4
-  const r = 0.14 + rnd() * 0.08
-  geo.geometry(TRUNK_GEO, place(x, y, z, (rnd() - 0.5) * 0.12, rnd() * 6, (rnd() - 0.5) * 0.12, r, h + 0.6, r), BARK, [LAYER.concrete, STYLE.prop, rnd(), 1])
-  const n = 2 + Math.floor(rnd() * 2)
-  const R = 1.6 + rnd() * 1.0
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + rnd()
-    const d = i === 0 ? 0 : R * 0.55
-    const cr = R * (0.6 + rnd() * 0.35)
-    const col = LEAF[Math.floor(rnd() * LEAF.length)].clone().multiplyScalar(0.8 + rnd() * 0.35)
-    geo.geometry(CLUMP_GEO, place(x + Math.cos(a) * d, y + h + (i === 0 ? 0.9 : rnd() * 0.6), z + Math.sin(a) * d, rnd(), rnd() * 6, rnd(), cr, cr * 0.7, cr), col, SOLID(rnd()))
+// Leaf canopies go into their own tiles (world.ts), drawn with a leaf texture; trunks and branches go into the
+// world tiles. `trees` keeps each tree's crown (x, z, radius, height) for the shadows under them.
+export interface Foliage {
+  cards: (x: number, z: number) => GeoBuilder
+  trees: [number, number, number, number][]
+}
+
+const LIMB_GEO = new THREE.CylinderGeometry(0.6, 1, 1, 6, 1, true).translate(0, 0.5, 0)
+const W0: [number, number, number] = [0, 0, 0]
+const UV_A: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]]
+const UV_B: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]]
+
+// A tapered limb from a to b.
+function limb(geo: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, rnd: () => number) {
+  _g.set(bx - ax, by - ay, bz - az)
+  const len = _g.length()
+  _q.setFromUnitVectors(_up, _g.divideScalar(len))
+  _m.compose(_p.set(ax, ay, az), _q, _s.set(r, len, r))
+  geo.geometry(LIMB_GEO, _m, BARK, [LAYER.concrete, STYLE.prop, rnd(), 1])
+}
+
+// A ball of leaf cards (both faces, lit as part of the crown: normals point out from its centre, the
+// underside darker).
+function cluster(f: Foliage, x: number, y: number, z: number, rad: number, cx: number, cy: number, cz: number, R: number, tint: THREE.Color, rnd: () => number) {
+  const cards = f.cards(cx, cz)
+  for (let i = 0; i < 9; i++) {
+    const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, d = Math.cbrt(rnd()) * rad, k = Math.sqrt(1 - u * u)
+    const px = x + k * Math.cos(t) * d, py = y + u * d * 0.7, pz = z + k * Math.sin(t) * d
+    const half = 0.95 + rnd() * 0.5
+    _q.setFromEuler(_e.set(rnd() * 6, rnd() * 6, rnd() * 6))
+    const a = _g.set(1, 0, 0).applyQuaternion(_q).multiplyScalar(half)
+    const b = _h.set(0, 1, 0).applyQuaternion(_q).multiplyScalar(half)
+    const A: [number, number, number] = [px - a.x - b.x, py - a.y - b.y, pz - a.z - b.z]
+    const B: [number, number, number] = [px + a.x - b.x, py + a.y - b.y, pz + a.z - b.z]
+    const C: [number, number, number] = [px + a.x + b.x, py + a.y + b.y, pz + a.z + b.z]
+    const D: [number, number, number] = [px - a.x + b.x, py - a.y + b.y, pz - a.z + b.z]
+    const n = _p.set(px - cx, py - cy + R * 0.3, pz - cz).normalize().toArray() as [number, number, number]
+    const lift = Math.min(1, Math.max(0, (py - (cy - R * 0.6)) / (R * 1.4)))
+    const col = tint.clone().multiplyScalar((0.7 + 0.45 * lift) * (0.9 + rnd() * 0.2))
+    const info: [number, number, number, number] = [0, STYLE.solid, 0, 0]
+    cards.quad(A, B, C, D, n, col, W0, W0, W0, W0, info, UV_A)
+    cards.quad(A, D, C, B, n, col, W0, W0, W0, W0, info, UV_B)
   }
+}
+
+// A neem-like street tree: a trunk forking into a few branches, a crown of leaf clusters at their ends.
+export function tree(geo: GeoBuilder, f: Foliage, x: number, y: number, z: number, rnd: () => number) {
+  const h = 2.0 + rnd() * 1.2 // height of the fork
+  const r = 0.13 + rnd() * 0.07
+  const fx = x + (rnd() - 0.5) * 0.5, fy = y + h, fz = z + (rnd() - 0.5) * 0.5
+  limb(geo, x, y - 0.05, z, fx, fy, fz, r, rnd)
+  const R = 2.0 + rnd() * 1.3 // crown radius
+  const cy = fy + R * 0.75
+  const tint = LEAF[Math.floor(rnd() * LEAF.length)].clone().multiplyScalar(1.3 + rnd() * 0.35)
+  const nb = 3 + Math.floor(rnd() * 3)
+  for (let i = 0; i < nb; i++) {
+    const a = (i / nb) * Math.PI * 2 + rnd() * 0.8
+    const d = R * (0.45 + rnd() * 0.3)
+    const ex = fx + Math.cos(a) * d, ey = cy + (rnd() - 0.3) * R * 0.5, ez = fz + Math.sin(a) * d
+    limb(geo, fx, fy - 0.15, fz, ex, ey, ez, r * 0.55, rnd)
+    cluster(f, ex, ey, ez, R * 0.55, fx, cy, fz, R, tint, rnd)
+  }
+  cluster(f, fx, cy + R * 0.35, fz, R * 0.6, fx, cy, fz, R, tint, rnd)
+  f.trees.push([fx, fz, R, cy])
   return h
+}
+
+// A canopy of leaflets on a clear background, drawn once: twigs, then many narrow neem-like leaflets, denser
+// in the middle so the card's edge is ragged.
+function leafTexture() {
+  const S = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const g = c.getContext('2d')!
+  let seed = 0.61
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
+  g.strokeStyle = '#4a3c2c'
+  g.lineWidth = 2
+  for (let i = 0; i < 7; i++) {
+    const a = rnd() * Math.PI * 2
+    g.beginPath()
+    g.moveTo(S / 2, S / 2)
+    g.quadraticCurveTo(S / 2 + Math.cos(a + 0.4) * S * 0.2, S / 2 + Math.sin(a + 0.4) * S * 0.2, S / 2 + Math.cos(a) * S * 0.42, S / 2 + Math.sin(a) * S * 0.42)
+    g.stroke()
+  }
+  for (let i = 0; i < 1500; i++) {
+    const rr = Math.pow(rnd(), 0.85) * S * 0.47, a = rnd() * Math.PI * 2
+    const l = 6 + rnd() * 7, w = 1.8 + rnd() * 1.5
+    g.fillStyle = `hsl(${76 + rnd() * 24}, ${38 + rnd() * 24}%, ${20 + rnd() * 30}%)`
+    g.save()
+    g.translate(S / 2 + Math.cos(a) * rr, S / 2 + Math.sin(a) * rr)
+    g.rotate(rnd() * Math.PI)
+    g.beginPath()
+    g.ellipse(0, 0, l, w, 0, 0, Math.PI * 2)
+    g.fill()
+    g.restore()
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+function shadowTexture() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const grd = g.createRadialGradient(32, 32, 6, 32, 32, 32)
+  grd.addColorStop(0, 'rgba(0,0,0,0.42)')
+  grd.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 64, 64)
+  return new THREE.CanvasTexture(c)
+}
+
+export const leafMaterial = () => new THREE.MeshLambertMaterial({ map: leafTexture(), vertexColors: true, alphaTest: 0.5, alphaToCoverage: true })
+
+// A soft shadow on the ground under each tree, thrown away from the sun.
+export function treeShadows(f: Foliage, sunDir: THREE.Vector3) {
+  const sh = new GeoBuilder()
+  const hx = -sunDir.x, hz = -sunDir.z, hl = Math.hypot(hx, hz) || 1
+  const dx = hx / hl, dz = hz / hl
+  const up: [number, number, number] = [0, 1, 0]
+  for (const [x, z, R, cy] of f.trees) {
+    const cx = x + dx * cy * 0.55, cz = z + dz * cy * 0.55
+    const L = R * 1.5, W = R * 1.05
+    const y = 0.035
+    const A: [number, number, number] = [cx - dx * L - dz * W, y, cz - dz * L + dx * W]
+    const B: [number, number, number] = [cx + dx * L - dz * W, y, cz + dz * L + dx * W]
+    const C: [number, number, number] = [cx + dx * L + dz * W, y, cz + dz * L - dx * W]
+    const D: [number, number, number] = [cx - dx * L + dz * W, y, cz - dz * L - dx * W]
+    const flip = (B[0] - A[0]) * (D[2] - A[2]) - (B[2] - A[2]) * (D[0] - A[0]) > 0 // keep it facing up
+    if (flip) sh.quad(A, D, C, B, up, new THREE.Color(1, 1, 1), W0, W0, W0, W0, [0, 0, 0, 0], UV_B)
+    else sh.quad(A, B, C, D, up, new THREE.Color(1, 1, 1), W0, W0, W0, W0, [0, 0, 0, 0], UV_A)
+  }
+  const shadows = new THREE.Mesh(sh.build(true), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }))
+  shadows.renderOrder = 1
+  shadows.frustumCulled = false
+  return shadows
 }
 
 // Scattered litter: wrappers and paper lying flat, now and then a bottle or a plastic bag.

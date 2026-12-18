@@ -30,6 +30,42 @@ export const AFTERNOON: Atmosphere = {
   exposure: 1.0,
 }
 
+// Night (missions 4 to 6): a dim blue moon, the haze lit faintly orange by the city; street lamps and lit
+// shops are painted into the world material (world.setNight), not real lights.
+export const NIGHT: Atmosphere = {
+  sunDir: new THREE.Vector3(0.45, 0.78, -0.43).normalize(),
+  sunColor: new THREE.Color(0x9fb4e0),
+  sunIntensity: 0.45,
+  skyLight: new THREE.Color(0x56668e),
+  groundLight: new THREE.Color(0x3e2d1e),
+  hemiIntensity: 1.15,
+  zenith: new THREE.Color(0x04060d),
+  horizon: new THREE.Color(0x231f29),
+  glow: new THREE.Color(0x1c1820),
+  hazeDistance: 300,
+  exposure: 1.1,
+}
+
+// Switches the scene's haze, sky and the two lights to another time of day (no new lights, so no shader rebuild).
+export function setAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRenderer, lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight }, sky: THREE.Mesh, a: Atmosphere) {
+  const fog = scene.fog as THREE.FogExp2
+  fog.color.copy(a.horizon)
+  fog.density = 1 / a.hazeDistance
+  scene.background = a.horizon
+  renderer.toneMappingExposure = a.exposure
+  lights.hemi.color.copy(a.skyLight)
+  lights.hemi.groundColor.copy(a.groundLight)
+  lights.hemi.intensity = a.hemiIntensity
+  lights.sun.color.copy(a.sunColor)
+  lights.sun.intensity = a.sunIntensity
+  lights.sun.position.copy(a.sunDir).multiplyScalar(100)
+  const u = (sky.material as THREE.ShaderMaterial).uniforms
+  u.uZenith.value = a.zenith
+  u.uHorizon.value = a.horizon
+  u.uGlow.value = a.glow
+  u.uSunDir.value = a.sunDir
+}
+
 // Dusty haze: replaces the built-in fog curve for every material. It thickens with distance
 // and reaches the full haze colour before the edge of the map, hiding where the city stops.
 export function patchFog() {

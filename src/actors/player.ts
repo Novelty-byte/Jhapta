@@ -161,11 +161,12 @@ export class Player {
         // stand up beside the bike on its left, clear of walls
         const [fx, fz] = this.bike.forward()
         const lx = fz, lz = -fx
-        const p = { x: this.bike.x + lx * 0.75, z: this.bike.z + lz * 0.75 }
+        const sd = this.bike.side
+        const p = { x: this.bike.x + lx * sd, z: this.bike.z + lz * sd }
         col.resolve(p, RADIUS)
         if (col.inside(p.x, p.z)) {
-          p.x = this.bike.x - lx * 0.75
-          p.z = this.bike.z - lz * 0.75
+          p.x = this.bike.x - lx * sd
+          p.z = this.bike.z - lz * sd
           col.resolve(p, RADIUS)
         }
         this.x = p.x
@@ -219,7 +220,8 @@ export class Player {
     // the parked bike is in the way too
     const bx = p.x - this.bike.x, bz = p.z - this.bike.z
     const bd = Math.hypot(bx, bz)
-    if (bd < 0.75 && bd > 1e-4) { p.x = this.bike.x + (bx / bd) * 0.75; p.z = this.bike.z + (bz / bd) * 0.75 }
+    const sd = this.bike.side
+    if (bd < sd && bd > 1e-4) { p.x = this.bike.x + (bx / bd) * sd; p.z = this.bike.z + (bz / bd) * sd }
     this.x = p.x
     this.z = p.z
     this.y += (surface.height(this.x, this.z) - this.y) * Math.min(1, dt * 16)
