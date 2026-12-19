@@ -934,3 +934,73 @@ body.no-en #bubble small {
   color: #f2c14e;
   overflow-wrap: anywhere;
 }
+
+/* controls (opened from the menu) */
+#menu .panel.controls {
+  width: min(92vw, 460px);
+  text-align: left;
+}
+#menu .controls h1,
+#menu .controls h2 {
+  text-align: center;
+}
+#menu .controls h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f2c14e;
+}
+#menu .controls h3 small {
+  display: inline;
+  margin-left: 8px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: #f3e6cf;
+}
+#menu .controls dl {
+  display: grid;
+  grid-template-columns: 172px 1fr; /* the same in every section, so the descriptions line up */
+  gap: 8px 14px;
+  align-items: center;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(243, 230, 207, 0.25);
+  border-radius: 6px;
+  background: rgba(20, 16, 12, 0.6);
+}
+#menu .controls dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+}
+#menu .controls dt span {
+  display: inline-flex;
+  gap: 3px;
+}
+@media (max-width: 420px) {
+  #menu .controls dl {
+    grid-template-columns: 128px 1fr;
+  }
+}
+#menu .controls dt i {
+  margin: 0 4px;
+  font-size: 11px;
+  font-style: normal;
+  opacity: 0.6;
+}
+#menu .controls dd {
+  margin: 0;
+  font-size: 14px;
+}
+#menu kbd {
+  min-width: 14px;
+  padding: 2px 6px;
+  border: 1px solid rgba(243, 230, 207, 0.5);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  font: 700 12px/1.4 system-ui, sans-serif;
+  text-align: center;
+}

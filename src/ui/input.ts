@@ -25,29 +25,36 @@ export class Input {
     })
     addEventListener('keyup', (e) => this.keys.delete(e.code))
     addEventListener('blur', () => this.keys.clear())
-
-    // drag to look: mouse with a button down, or a finger that didn't start on a control
-    let dragId: number | null = null
-    let dragX = 0
-    canvas.addEventListener('pointerdown', (e) => {
-      if (dragId !== null) return
-      dragId = e.pointerId
-      dragX = e.clientX
-      try { canvas.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ }
-    })
-    canvas.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== dragId) return
-      this.look += e.clientX - dragX
-      dragX = e.clientX
-      this.lastLook = performance.now()
-    })
-    const end = (e: PointerEvent) => {
-      if (e.pointerId === dragId) dragId = null
-    }
-    canvas.addEventListener('pointerup', end)
-    canvas.addEventListener('pointercancel', end)
-
+    this.bind(canvas)
     if (this.touch) this.buildTouch()
+  }
+
+  // Drag to look: mouse with a button down, or a finger that didn't start on a control. On the game's canvas,
+  // moved to the new one when a quality change replaces the renderer.
+  private canvas: HTMLCanvasElement | null = null
+  private dragId: number | null = null
+  private dragX = 0
+  private onDown = (e: PointerEvent) => {
+    if (this.dragId !== null) return
+    this.dragId = e.pointerId
+    this.dragX = e.clientX
+    try { this.canvas?.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ }
+  }
+  private onMove = (e: PointerEvent) => {
+    if (e.pointerId !== this.dragId) return
+    this.look += e.clientX - this.dragX
+    this.dragX = e.clientX
+    this.lastLook = performance.now()
+  }
+  private onEnd = (e: PointerEvent) => {
+    if (e.pointerId === this.dragId) this.dragId = null
+  }
+  bind(canvas: HTMLCanvasElement) {
+    const pairs = [['pointerdown', this.onDown], ['pointermove', this.onMove], ['pointerup', this.onEnd], ['pointercancel', this.onEnd]] as const
+    for (const [ev, fn] of pairs) this.canvas?.removeEventListener(ev, fn)
+    for (const [ev, fn] of pairs) canvas.addEventListener(ev, fn)
+    this.canvas = canvas
+    this.dragId = null
   }
 
   private buildTouch() {

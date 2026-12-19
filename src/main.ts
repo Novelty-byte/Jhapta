@@ -27,6 +27,7 @@ import { portraitTexture } from './missions/sets'
 import { PhoneUI } from './ui/phone'
 import { showEnding } from './ui/ending'
 import { openSettings } from './ui/settings'
+import { openControls } from './ui/controls'
 import { loadSave, writeSave, type Settings } from './missions/save'
 import { setVolume } from './audio/audio'
 import { buildRoads } from './city/roads'
@@ -44,17 +45,16 @@ const params = new URLSearchParams(location.search)
 const view = params.get('view')
 const phone = matchMedia('(pointer: coarse)').matches
 
-// Quality (plan sections 5 and 12): High on desktop, Low on phones unless chosen in the settings.
-// High: pixel ratio up to 1.5, wind sway, rooms behind the windows. Low: pixel ratio 1 (lowered on its own while
-// the frame rate stays under 30), no sway, no rooms traced behind the windows, half-size textures, and on a
-// computer no MSAA (it cost this laptop's Intel graphics 4 to 6 fps; phone GPUs resolve it almost for free).
-// Textures and MSAA are fixed when the page loads, so a change to them waits for the next visit.
+// Quality (plan sections 5 and 12): High on desktop, Low on phones, until the player picks one in the settings;
+// the game never changes it on its own. High: pixel ratio up to 1.5, wind sway, rooms behind the windows. Low:
+// pixel ratio 1, no sway, no rooms traced behind the windows, and on a computer no MSAA (it cost this laptop's
+// Intel graphics 4 to 6 fps; phone GPUs resolve it almost for free). A switch applies at once.
 const effective = (s: Settings): 'high' | 'low' => (s.quality === 'auto' ? (phone ? 'low' : 'high') : s.quality)
 let quality = effective(loadSave().settings)
-let resScale = 1
+const msaa = () => phone || quality === 'high'
 const LOW_ROOMS = 0.5 // Low keeps the shop insides (0.5), drops the rooms behind upper windows
 function applyQuality() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.5 : 1) * (quality === 'low' ? resScale : 1))
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.5 : 1))
   renderer.setSize(innerWidth, innerHeight, false)
   worldSway.value = quality === 'high' ? 1 : 0
   worldRooms.value = quality === 'high' ? 1 : LOW_ROOMS
@@ -62,7 +62,7 @@ function applyQuality() {
 
 patchFog()
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: phone || quality === 'high', powerPreference: 'high-performance' })
+let renderer = new THREE.WebGLRenderer({ canvas, antialias: msaa(), powerPreference: 'high-performance' })
 applyQuality()
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 
@@ -82,7 +82,7 @@ function setNight(on: boolean) {
   world.setNight(on)
 }
 
-const WORLD_OPTS = { textureSize: quality === 'low' ? 256 : 512, lightPpm: 0.8 }
+const WORLD_OPTS = { textureSize: phone ? 256 : 512, lightPpm: 0.8 } // by device, so a quality switch needs no reload
 const engine = new EngineSound()
 let world: World
 let shani: CharacterAsset
@@ -280,7 +280,7 @@ if (view === 'top' || view === 'street') {
     const at = city ? [sx, sz] : [world.map.play.x0 + 40, world.map.play.z0 + 40]
     player.reset(at[0], at[1], face, false, surface, collision)
   }
-  let portrait: THREE.Texture | null = null
+  let portrait: ((r: THREE.WebGLRenderer) => THREE.Texture) | null = null
   const game: Game = {
     player, bike, cam, collision, surface, material: world.material, police, marker, captions, music, hud, scenes, props, assets, need, tower: [tx, tz],
     crowd, crew, roads, input, phone: phoneUI, levelName, level, setNight, scene,
@@ -301,7 +301,7 @@ if (view === 'top' || view === 'street') {
     },
     ending: () => showEnding(),
     menu: () => void menu(true),
-    portrait: () => (portrait ??= portraitTexture(renderer, shani, assets.ammi!)),
+    portrait: () => (portrait ??= portraitTexture(shani, assets.ammi!))(renderer),
     light: (x, z, r) => world.paintLight(x, z, r, '255,214,150', 0.55),
   }
   const story = new Story(game, [...MISSIONS, ...MISSIONS2])
@@ -380,7 +380,7 @@ if (view === 'top' || view === 'street') {
   hud2.innerHTML = `
     <p class="prompt" hidden></p>
     <p class="speed" hidden></p>
-    ${input.touch ? '' : '<p class="keys">WASD chalo · Shift bhaago · E bike · Space brake · drag: dekho<small>WASD walk · Shift run · E bike · Space brake · drag to look</small></p>'}`
+    ${input.touch ? '' : '<p class="keys">WASD chalo · Shift bhaago · E bike · Space brake · drag: dekho · Esc menu<small>WASD walk · Shift run · E bike · Space brake · drag to look · Esc menu</small></p>'}`
   document.body.append(hud2)
   const prompt = hud2.querySelector<HTMLElement>('.prompt')!
   const speedo = hud2.querySelector<HTMLElement>('.speed')!
@@ -395,10 +395,38 @@ if (view === 'top' || view === 'street') {
     const q = effective(settings)
     if (q === quality) return
     quality = q
-    resScale = 1
     applyQuality()
+    syncMsaa()
   }
   applySettings()
+
+  // MSAA is fixed when a WebGL context is made, so on a computer a quality switch hands over to a new canvas and
+  // renderer, which upload the scene again (about a second, while the settings are open).
+  let msaaOn = msaa()
+  let swapping: Promise<void> | null = null
+  function syncMsaa() {
+    if (swapping || msaaOn === msaa()) return
+    swapping = swapRenderer().finally(() => {
+      swapping = null
+      syncMsaa() // switched again meanwhile
+    })
+  }
+  async function swapRenderer() {
+    const old = renderer
+    const el = old.domElement.cloneNode(false) as HTMLCanvasElement
+    msaaOn = msaa()
+    renderer = new THREE.WebGLRenderer({ canvas: el, antialias: msaaOn, powerPreference: 'high-performance' })
+    renderer.toneMapping = old.toneMapping
+    renderer.toneMappingExposure = old.toneMappingExposure
+    old.setAnimationLoop(null)
+    old.domElement.replaceWith(el)
+    old.dispose()
+    old.forceContextLoss()
+    applyQuality()
+    input.bind(el)
+    await renderer.compileAsync(scene, camera)
+    renderer.setAnimationLoop(loop)
+  }
 
   // chapter select: open from the start (plan section 1), and from the menu button
   let paused = true
@@ -410,8 +438,13 @@ if (view === 'top' || view === 'street') {
     else if (s.at) items.push({ id: 'continue', label: ['Jaari rakho', 'Continue'] })
     story.list.forEach((m, i) => items.push({ id: m.id, label: [`${i + 1}. ${m.name[0]}`, `Mission ${i + 1}: ${m.name[1]}`], done: s.done.includes(m.id) }))
     if (first) items.push({ id: 'roam', label: ['Saddar mein ghoomo', 'Free roam'] })
+    items.push({ id: 'controls', label: ['Controls', input.touch ? 'Stick and buttons' : 'Keyboard and mouse'] })
     items.push({ id: 'settings', label: ['Settings', 'Sound, quality, subtitles'] })
     const id = await openMenu(first ? ['Kahani chuno', 'Choose a chapter'] : ['Menu', 'Pause'], items, !first)
+    if (id === 'controls') {
+      await openControls(input.touch)
+      return menu(first)
+    }
     if (id === 'settings') {
       await openSettings(settings, () => quality, () => {
         applySettings()
@@ -426,6 +459,12 @@ if (view === 'top' || view === 'street') {
     else if (id !== 'close') story.start(id)
   }
   hud.menu.addEventListener('click', () => menu(false))
+  // Esc opens the menu too, as the ☰ button does (menus close on Esc themselves, and in a story scene it skips)
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || paused || document.body.classList.contains('cinema') || document.querySelector('#menu, #ending')) return
+    e.stopPropagation() // or the menu, open by now, would take this same key press as its own Esc and close
+    void menu(false)
+  }, { capture: true })
 
   // the title (index.html) shows while Saddar loads; now "Tap to start", which also turns the sound on
   // (audio.ts starts it on the first tap or key), then chapter select
@@ -446,36 +485,16 @@ if (view === 'top' || view === 'street') {
   addEventListener('keydown', go)
   setTimeout(() => void prefetch(), 1500)
 
-  // Frame-rate watch while playing (plan section 12): with quality on 'auto', High drops to Low if the average stays
-  // under 40 fps for 5 seconds; on Low the resolution steps down (to 0.7) while it stays under 30.
-  let watchT = 0, watchN = 0, watchLast = 0
-  function watchFps() {
-    const now = performance.now()
-    const d = (now - watchLast) / 1000
-    watchLast = now
-    if (d > 0.25) return void (watchT = watchN = 0) // after a pause, a load or a hidden tab: start again
-    watchT += d
-    watchN++
-    if (watchT < 5) return
-    const fps = watchN / watchT
-    watchT = watchN = 0
-    if (quality === 'high' && fps < 40 && settings.quality === 'auto') {
-      settings.quality = 'low'
-      writeSave(story.save)
-      applySettings()
-    } else if (quality === 'low' && fps < 30 && resScale > 0.75) {
-      resScale -= 0.15
-      applyQuality()
-    }
-  }
-
   const timer = new THREE.Timer()
   timer.connect(document)
   const target = new THREE.Vector3()
   if (debug) {
     Object.assign(window, {
       jhapta: {
-        camera, renderer, world, player, bike, cam, input, cats, story, police, crew, music, scenes, traffic, people, snatch, roads, game,
+        get renderer() {
+          return renderer
+        },
+        camera, world, player, bike, cam, input, cats, story, police, crew, music, scenes, traffic, people, snatch, roads, game,
         level: (n: Level) => level(n),
         keamari: () => keamari,
         teleport(x: number, z: number) {
@@ -485,7 +504,7 @@ if (view === 'top' || view === 'street') {
         heat: (n: number) => police.setHeat(n),
         night: (on: boolean) => setNight(on),
         mission: (id: string, step = 0) => story.start(id, step),
-        quality: () => ({ quality, resScale, setting: settings.quality, pixelRatio: renderer.getPixelRatio() }),
+        quality: () => ({ quality, setting: settings.quality, pixelRatio: renderer.getPixelRatio(), msaa: renderer.getContextAttributes()?.antialias }),
         setQuality(q: Settings['quality']) {
           settings.quality = q
           applySettings()
@@ -496,7 +515,7 @@ if (view === 'top' || view === 'street') {
     })
   }
 
-  renderer.setAnimationLoop(() => {
+  const loop = () => {
     timer.update()
     let dt = Math.min(timer.getDelta(), 1 / 20)
     const t = timer.getElapsed()
@@ -555,7 +574,6 @@ if (view === 'top' || view === 'street') {
         crew.push(bike.x, bike.z)
       }
       story.update(dt)
-      if (!params.has('fixq')) watchFps()
     }
     if (levelName === 'saddar') cats.update(dt, player.x, player.z, player.speed)
     marker.update(t)
@@ -585,5 +603,6 @@ if (view === 'top' || view === 'street') {
     renderer.render(scene, camera)
     input.endFrame()
     showStats()
-  })
+  }
+  renderer.setAnimationLoop(loop)
 }

@@ -295,9 +295,10 @@ function stall() {
   return s
 }
 
-// The lock-screen photo on one of the stolen phones (scene 3): Shani and Ammi smiling, rendered once into a
-// texture with the time over it, like a phone's lock screen.
-export function portraitTexture(renderer: THREE.WebGLRenderer, shani: CharacterAsset, ammi: CharacterAsset) {
+// The lock-screen photo on one of the stolen phones (scene 3): Shani and Ammi smiling, rendered into a texture
+// with the time over it, like a phone's lock screen. Returns the drawing: call it with a renderer to draw the
+// photo (again, after a quality switch gives the game a new renderer).
+export function portraitTexture(shani: CharacterAsset, ammi: CharacterAsset) {
   const rt = new THREE.WebGLRenderTarget(256, 512, { samples: 4 })
   rt.texture.colorSpace = THREE.SRGBColorSpace
   const s = new THREE.Scene()
@@ -342,10 +343,12 @@ export function portraitTexture(renderer: THREE.WebGLRenderer, shani: CharacterA
   over.position.set(0, 1.42, 1.0)
   over.scale.setScalar(2 * 0.55 * Math.tan((32 * Math.PI) / 360) / 2)
   s.add(over)
-  renderer.setRenderTarget(rt)
-  renderer.render(s, cam)
-  renderer.setRenderTarget(null)
-  return rt.texture
+  return (renderer: THREE.WebGLRenderer) => {
+    renderer.setRenderTarget(rt)
+    renderer.render(s, cam)
+    renderer.setRenderTarget(null)
+    return rt.texture
+  }
 }
 
 function godown() {

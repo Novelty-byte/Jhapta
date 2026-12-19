@@ -2,7 +2,7 @@ import type { Settings } from '../missions/save'
 
 // Settings (plan sections 3, 5, 12 and 13), opened from the menu: music and sound-effects volume, Low/High
 // quality and the English subtitles. Every change applies at once (onChange) and is saved with the progress.
-// shown: the quality in use now (with 'auto' it follows the device and the frame rate).
+// shown: the quality in use now (with 'auto', until the player picks one, it follows the device).
 export function openSettings(s: Settings, shown: () => 'high' | 'low', onChange: () => void): Promise<void> {
   return new Promise((resolve) => {
     const el = document.createElement('div')
