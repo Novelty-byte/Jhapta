@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GeoBuilder, STYLE } from './builder'
+import { kit } from './kit'
 import { LAYER } from './textures'
 
 // Small things built into the merged tiles: weeds, potted plants, trees (trunks; leaves in one mesh) and rubbish.
@@ -252,8 +253,6 @@ export function heap(geo: GeoBuilder, x: number, y: number, z: number, rnd: () =
   litter(geo, x, y, z, R * 1.5, 10, rnd)
 }
 
-const TANK_GEO = new THREE.CylinderGeometry(0.92, 1, 1, 8, 1, true) // unit radius and height, centred; no caps
-const TANK_TOP = new THREE.CircleGeometry(0.92, 8).rotateX(-Math.PI / 2).translate(0, 0.5, 0)
 const TANK = [0x1b1c1e, 0x1b1c1e, 0x1f2022, 0x2c5c8a, 0xd8d4c8].map((c) => new THREE.Color(c))
 const STAND = new THREE.Color(0x8d8a84)
 const CRATE = new THREE.Color(0xc49a66)
@@ -268,8 +267,8 @@ export function tank(geo: GeoBuilder, x: number, y: number, z: number, rnd: () =
   geo.box(place(x, y, z, 0, ry, 0, 1, 1, 1), r * 2 + 0.2, stand, r * 2 + 0.2, STAND, [LAYER.concrete, STYLE.prop, rnd(), 1], undefined, 1 << 5)
   const col = TANK[Math.floor(rnd() * TANK.length)]
   const m = place(x, y + stand + h / 2, z, 0, ry, 0, r, h, r)
-  geo.geometry(TANK_GEO, m, col, SOLID(rnd()))
-  geo.geometry(TANK_TOP, m, col.clone().multiplyScalar(0.85), SOLID(rnd()))
+  geo.painted(kit.tank, m, col, SOLID(rnd()))
+  rnd() // the old lid's draw, so the stream after it stays put
 }
 
 // Goods set out in front of a shop: a stack of fruit and vegetable crates, or a few sacks of grain.

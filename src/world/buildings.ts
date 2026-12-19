@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { GeoBuilder, STYLE, fract, rng } from './builder'
 import { LAYER } from './textures'
-import { AC_UV, DARK_UV, PLAIN_UV, SIGN_COUNT, signUv, type UvRect } from './signs'
+import { DARK_UV, SIGN_COUNT, signUv, type UvRect } from './signs'
 import type { MapData } from './mapdata'
 import type { Footprint } from './lightmap'
 import { pot, tuft, tank, crates, sacks } from './details'
+import { kit } from './kit'
 import type { Surface } from './surface'
 
 export const GROUND_FLOOR = 4
@@ -62,6 +63,7 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     const shops = new Set(b.e)
     const rnd2 = rng(fract(seed * 7.77 + 0.123)) // trim, tanks and stock: their own stream, so the rest stays put
     const rnd3 = rng(fract(seed * 3.31 + 0.771)) // satellite dishes
+    const rnd4 = rng(fract(seed * 5.97 + 0.389)) // chhatris
     footprints.push({ ring, height: top })
 
     for (let i = 0; i < n; i++) {
@@ -99,7 +101,7 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
         const margin = (len - nw * wp) / 2
         for (let f = 0; f < b.f - 1; f++)
           for (let w = 0; w < nw; w++)
-            if (rnd() < 0.14) wallBox(dec, a, dir, nrm, margin + (w + 0.5) * wp, GROUND_FLOOR + f * FLOOR + 0.18, 0.82, 0.56, 0.3, 0.02, AC_UV, PLAIN_UV)
+            if (rnd() < 0.14) near.painted(kit.ac, onWall(a, dir, nrm, margin + (w + 0.5) * wp, GROUND_FLOOR + f * FLOOR + 0.18, 0.02), WHITE, [0, STYLE.solid, seed, 0])
       }
       if (style === STYLE.shops && len >= 3) facade(fac, near, a, dir, nrm, len, b.f, top, seed, layer, tint, rnd)
       if (!colonial && (style === STYLE.windows || style === STYLE.shops) && len >= 2.4) trim(fac, a, dir, nrm, len, b.f, top, seed, layer, tint, i % 2 ? 0.002 : 0)
@@ -127,7 +129,24 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     if (stair) {
       _m.makeRotationY(rnd() * Math.PI).setPosition(cx, roofY, cz)
       geo.box(_m, 2.6, 2.6, 2.4, tint, [layer, STYLE.wall, seed, 2.6])
-      if (!b.x && rnd2() < 0.4) tank(fac, cx, roofY + 2.4, cz, rnd2)
+      if (!b.x && rnd2() < 0.4) tank(near, cx, roofY + 2.4, cz, rnd2)
+    }
+    // a domed chhatri on a corner of the old stone buildings' roofs
+    let chh: [number, number] | null = null
+    if (colonial && !b.x && rnd4() < 0.6) {
+      const k = Math.floor(rnd4() * n)
+      const p = ring[k], q = ring[(k + 1) % n], o = ring[(k + n - 1) % n]
+      const l1 = Math.hypot(q[0] - p[0], q[1] - p[1]), l2 = Math.hypot(o[0] - p[0], o[1] - p[1])
+      if (l1 > 8 && l2 > 8) {
+        const e1x = (q[0] - p[0]) / l1, e1z = (q[1] - p[1]) / l1
+        const px = p[0] + (e1x + (o[0] - p[0]) / l2) * 1.7, pz = p[1] + (e1z + (o[1] - p[1]) / l2) * 1.7
+        const ry = Math.atan2(-e1z, e1x), c = Math.cos(ry), s = Math.sin(ry)
+        if ([[-1.3, -1.3], [1.3, -1.3], [1.3, 1.3], [-1.3, 1.3]].every(([u, v]) => insideRing(px + u * c + v * s, pz - u * s + v * c, ring))) {
+          _m.makeRotationY(ry).setPosition(px, roofY, pz)
+          geo.painted(kit.chhatri, _m, tint, [0, STYLE.solid, seed, 0])
+          chh = [px, pz]
+        }
+      }
     }
     // black plastic water tanks on most roofs
     if (!b.x && b.f >= 2) {
@@ -137,8 +156,9 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
       for (let t = 0, tries = 0; t < count && tries < 10; tries++) {
         const px = x0 + 1.3 + rnd2() * Math.max(0, x1 - x0 - 2.6), pz = z0 + 1.3 + rnd2() * Math.max(0, z1 - z0 - 2.6)
         if (stair && Math.hypot(px - cx, pz - cz) < 2.6) continue
+        if (chh && Math.hypot(px - chh[0], pz - chh[1]) < 2.8) continue
         if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([sx, sz]) => insideRing(px + sx, pz + sz, ring))) continue
-        tank(fac, px, roofY, pz, rnd2)
+        tank(near, px, roofY, pz, rnd2)
         t++
       }
     }
@@ -152,6 +172,7 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
         if (el < 2) continue
         const px = p[0] + ex * f - (ez / el) * 0.7, pz = p[1] + ez * f + (ex / el) * 0.7 // 0.7 m in from the wall
         if (!insideRing(px, pz, ring) || (stair && Math.hypot(px - cx, pz - cz) < 2.4)) continue
+        if (chh && Math.hypot(px - chh[0], pz - chh[1]) < 2.2) continue
         dish(fac, px, roofY, pz, rnd3)
         t++
       }
@@ -263,6 +284,13 @@ const LEDGE = new THREE.Color(0xc9c3b8)
 const IRON = [0x2c2a28, 0x3a4a52, 0x4d3b2c, 0x2f4436].map((c) => new THREE.Color(c))
 const PIPE = new THREE.Color(0x6d6a64)
 
+// The frame of a wall for a kit piece: x along it, y up, z out of it (a rotation, so the piece keeps its winding).
+const _wm = new THREE.Matrix4(), _wx = new THREE.Vector3(), _wy = new THREE.Vector3(0, 1, 0), _wz = new THREE.Vector3()
+function onWall(a: [number, number], dir: [number, number], nrm: [number, number], u: number, y: number, out: number) {
+  _wz.set(nrm[0], 0, nrm[1])
+  _wx.set(nrm[1], 0, -nrm[0])
+  return _wm.makeBasis(_wx, _wy, _wz).setPosition(a[0] + dir[0] * u + nrm[0] * out, y, a[1] + dir[1] * u + nrm[1] * out)
+}
 // 3D street front: a concrete canopy over the shops, floor bands, balconies (concrete parapet or iron railing)
 // or sunshades over the windows, drain pipes, and plants. Uses the same window grid as the wall shader.
 function facade(geo: GeoBuilder, near: GeoBuilder, a: [number, number], dir: [number, number], nrm: [number, number], len: number, floors: number, top: number, seed: number, layer: number, tint: THREE.Color, rnd: () => number) {

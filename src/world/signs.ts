@@ -38,7 +38,7 @@ const COLORS: [string, string][] = [
   ['#efeae0', '#173f86'], ['#1b1b1b', '#ffd24d'], ['#d9620f', '#fff6e8'], ['#6a1b1b', '#fff6e8'], ['#0e5e55', '#fff6e8'],
 ]
 
-// Sheet layout: signs fill rows of four; the row under them holds the AC unit and two plain patches.
+// Sheet layout: signs fill rows of four; the row under them holds a dark patch (the boards' edges).
 // Adding signs adds rows, so nothing is drawn over the utility row.
 const W = 2048
 const CW = 512
@@ -53,8 +53,6 @@ export type UvRect = [number, number, number, number] // u0, v0, u1, v1
 const rectUv = (x: number, y: number, w: number, h: number): UvRect => [x / W, 1 - (y + h) / H, (x + w) / W, 1 - y / H]
 
 export const signUv = (i: number) => rectUv((i % 4) * CW, Math.floor(i / 4) * CH, CW, CH)
-export const AC_UV = rectUv(0, UY, 128, 128)
-export const PLAIN_UV = rectUv(140, UY + 4, 100, 100)
 export const DARK_UV = rectUv(270, UY + 4, 100, 100)
 
 function fit(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => string, size: number, maxW: number) {
@@ -120,28 +118,6 @@ function draw(ctx: CanvasRenderingContext2D) {
     ctx.restore()
   })
 
-  // split AC outdoor unit: casing, fan grille, side vents
-  ctx.save()
-  ctx.translate(0, UY)
-  ctx.fillStyle = '#d8d3c6'
-  ctx.fillRect(0, 0, 128, 128)
-  ctx.fillStyle = '#2a2826'
-  ctx.beginPath()
-  ctx.arc(52, 64, 44, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.strokeStyle = '#77736b'
-  ctx.lineWidth = 2
-  for (let r = 10; r < 44; r += 7) {
-    ctx.beginPath()
-    ctx.arc(52, 64, r, 0, Math.PI * 2)
-    ctx.stroke()
-  }
-  for (let k = 0; k < 9; k++) ctx.fillRect(104, 18 + k * 10, 18, 4)
-  ctx.fillStyle = 'rgba(80,60,40,0.35)'
-  ctx.fillRect(0, 100, 128, 28)
-  ctx.restore()
-  ctx.fillStyle = '#bdb6a8'
-  ctx.fillRect(130, UY, 120, 128)
   ctx.fillStyle = '#1c1a18'
   ctx.fillRect(260, UY, 120, 128)
 }

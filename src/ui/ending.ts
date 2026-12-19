@@ -23,7 +23,8 @@ const CREDITS = [
   ['Characters', 'Built with MPFB (MakeHuman for Blender) from the MakeHuman system assets, CC0 (bodies, skins, eyes, eyebrows, eyelashes, hair, clothes, shoes, teeth, tongue). Face expressions: faceunits01 ARKit face shapes by Mika Suominen, CC0. Animation: Quaternius Ultimate Modular Men clips, CC0. Kameez and dupatta made in the build script.'],
   ['Font', 'Noto Nastaliq Urdu, SIL Open Font License 1.1.'],
   ['Sounds', 'BigSoundBank, CC0: #281, #603, #3030, #2987, #906, #257, #260, #2520, #3594. Music, stings, sirens and the typing click are made in code.'],
-  ['Built in code', 'Traffic, bikes, stalls, laundry, wires, street lamps, trees, grass, the container yard, the story sets and the trucks.'],
+  ['Modelled in Blender', 'The traffic (buses, cars, rickshaws, pickups), the goods truck, AC units, roof water tanks and chhatris, made for this game (no outside assets).'],
+  ['Built in code', 'Bikes, the cars and buses parked at roadblocks, stalls, laundry, wires, street lamps, trees, grass, the container yard and the story sets.'],
   ['Made with', 'Three.js, Vite and TypeScript, for the Banao Express buildathon.'],
 ]
 

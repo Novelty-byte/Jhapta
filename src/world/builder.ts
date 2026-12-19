@@ -21,6 +21,7 @@ export type Vec3 = [number, number, number]
 const _v = new THREE.Vector3()
 const _n = new THREE.Vector3()
 const _nm = new THREE.Matrix3()
+const _c = new THREE.Color()
 
 // Collects vertices for one merged mesh. Every vertex carries:
 // position, normal, color (tint), aWall (u, v in metres, top height), aInfo (layer, style, seed, wall length).
@@ -100,6 +101,23 @@ export class GeoBuilder {
       const [su, sv] = span[f]
       const ws: Vec3[] = [[0, 0, h], [su, 0, h], [su, sv, h], [0, sv, h]]
       this.quad(q[0], q[1], q[2], q[3], n, col, ws[0], ws[1], ws[2], ws[3], info, faceUv?.(f))
+    }
+  }
+
+  // Appends a geometry with its own vertex colours (the Blender kit), tinted, transformed by m (no mirroring).
+  painted(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: THREE.Color, info: [number, number, number, number]) {
+    const p = g.getAttribute('position')
+    const n = g.getAttribute('normal')
+    const c = g.getAttribute('color')
+    const idx = g.getIndex()
+    _nm.getNormalMatrix(m)
+    const count = idx ? idx.count : p.count
+    for (let i = 0; i < count; i++) {
+      const k = idx ? idx.getX(i) : i
+      _v.fromBufferAttribute(p, k).applyMatrix4(m)
+      _n.fromBufferAttribute(n, k).applyMatrix3(_nm).normalize()
+      _c.setRGB(c.getX(k) * tint.r, c.getY(k) * tint.g, c.getZ(k) * tint.b)
+      this.vert([_v.x, _v.y, _v.z], [_n.x, _n.y, _n.z], _c, [0, 0, 0], info)
     }
   }
 
