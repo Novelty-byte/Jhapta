@@ -61,6 +61,7 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     const tint = colonial ? STONE : PAINT[Math.floor(rnd() * PAINT.length)]
     const shops = new Set(b.e)
     const rnd2 = rng(fract(seed * 7.77 + 0.123)) // trim, tanks and stock: their own stream, so the rest stays put
+    const rnd3 = rng(fract(seed * 3.31 + 0.771)) // satellite dishes
     footprints.push({ ring, height: top })
 
     for (let i = 0; i < n; i++) {
@@ -116,15 +117,17 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
       }
     }
 
-    // roof
+    // roof: the slab at the cornice inside a parapet (filler blocks far off keep a flat top)
+    const roofY = b.x ? top - 0.02 : top - PARAPET
     const outer = ring.map(([x, z]) => new THREE.Vector2(x, z))
-    geo.polygon(outer, [], top - 0.02, ROOF, [LAYER.concrete, STYLE.roof, seed, 0])
+    geo.polygon(outer, [], roofY, ROOF, [LAYER.concrete, STYLE.roof, seed, 0])
+    if (!b.x) parapet(geo, ring, roofY, top, tint, layer, seed)
     // stair room on some roofs
     const stair = b.f >= 3 && rnd() < 0.55 && insideRing(cx, cz, ring)
     if (stair) {
-      _m.makeRotationY(rnd() * Math.PI).setPosition(cx, top - 0.02, cz)
+      _m.makeRotationY(rnd() * Math.PI).setPosition(cx, roofY, cz)
       geo.box(_m, 2.6, 2.6, 2.4, tint, [layer, STYLE.wall, seed, 2.6])
-      if (!b.x && rnd2() < 0.4) tank(fac, cx, top + 2.38, cz, rnd2)
+      if (!b.x && rnd2() < 0.4) tank(fac, cx, roofY + 2.4, cz, rnd2)
     }
     // black plastic water tanks on most roofs
     if (!b.x && b.f >= 2) {
@@ -135,12 +138,68 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
         const px = x0 + 1.3 + rnd2() * Math.max(0, x1 - x0 - 2.6), pz = z0 + 1.3 + rnd2() * Math.max(0, z1 - z0 - 2.6)
         if (stair && Math.hypot(px - cx, pz - cz) < 2.6) continue
         if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([sx, sz]) => insideRing(px + sx, pz + sz, ring))) continue
-        tank(fac, px, top - 0.02, pz, rnd2)
+        tank(fac, px, roofY, pz, rnd2)
+        t++
+      }
+    }
+    // a satellite dish or two by the parapet on some roofs
+    if (!b.x && b.f >= 2 && rnd3() < 0.4) {
+      const count = rnd3() < 0.25 ? 2 : 1
+      for (let t = 0, tries = 0; t < count && tries < 6; tries++) {
+        const k = Math.floor(rnd3() * n), f = 0.2 + rnd3() * 0.6
+        const p = ring[k], q = ring[(k + 1) % n]
+        const ex = q[0] - p[0], ez = q[1] - p[1], el = Math.hypot(ex, ez)
+        if (el < 2) continue
+        const px = p[0] + ex * f - (ez / el) * 0.7, pz = p[1] + ez * f + (ex / el) * 0.7 // 0.7 m in from the wall
+        if (!insideRing(px, pz, ring) || (stair && Math.hypot(px - cx, pz - cz) < 2.4)) continue
+        dish(fac, px, roofY, pz, rnd3)
         t++
       }
     }
   }
   return footprints
+}
+
+// The parapet round a roof: its inner face (inset by the wall's thickness) and the coping along its top.
+// The outer face is the building's wall, which already runs up to the top.
+function parapet(geo: GeoBuilder, ring: [number, number][], y0: number, top: number, tint: THREE.Color, layer: number, seed: number) {
+  const T = 0.2
+  const cap = LEDGE.clone().lerp(tint, 0.35)
+  const n = ring.length
+  for (let i = 0; i < n; i++) {
+    const a = ring[i], c = ring[(i + 1) % n]
+    const dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz)
+    if (len < 0.05) continue
+    const nx = dz / len, nz = -dx / len // outward, as the walls use it
+    const ia = [a[0] - nx * T, a[1] - nz * T], ic = [c[0] - nx * T, c[1] - nz * T]
+    geo.quad([ia[0], y0, ia[1]], [ic[0], y0, ic[1]], [ic[0], top, ic[1]], [ia[0], top, ia[1]], [-nx, 0, -nz], tint,
+      [0, y0, top], [len, y0, top], [len, top, top], [0, top, top], [layer, STYLE.wall, seed, len])
+    geo.quad([a[0], top, a[1]], [c[0], top, c[1]], [ic[0], top, ic[1]], [ia[0], top, ia[1]], [0, 1, 0], cap,
+      [0, 0, top], [len, 0, top], [len, T, top], [0, T, top], [LAYER.concrete, STYLE.prop, seed, len])
+  }
+}
+
+// A satellite dish on a short pole, every one turned to the same patch of sky (south-west and up).
+const DISH = new THREE.SphereGeometry(1, 8, 4)
+const DISH_COLS = [0xd8d6ce, 0xcfcdc6, 0xbfc0bd, 0x5c5f62].map((c) => new THREE.Color(c))
+const POLE = new THREE.Color(0x3a3936)
+const SKY = new THREE.Vector3(-0.55, 0.62, 0.56).normalize()
+const _dx = new THREE.Vector3(), _dy = new THREE.Vector3(), _dp = new THREE.Vector3()
+function dish(geo: GeoBuilder, x: number, y: number, z: number, rnd: () => number) {
+  const h = 1.15 + rnd() * 0.45, r = 0.4 + rnd() * 0.2
+  _m.makeTranslation(x, y, z)
+  geo.box(_m, 0.05, h, 0.05, POLE, [LAYER.concrete, STYLE.prop, 0.3, 1])
+  // the dish's local y looks along SKY; a flattened sphere just in front of the pole's top, the feed arm out
+  // along its axis
+  _dx.set(0, 1, 0).cross(SKY).normalize()
+  _dy.crossVectors(_dx, SKY) // right-handed with (_dx, SKY): geometry() keeps the triangles' winding as it is
+  _dp.set(x, y + h, z).addScaledVector(SKY, 0.06)
+  _m.makeBasis(_dx.multiplyScalar(r), SKY.clone().multiplyScalar(r * 0.16), _dy.multiplyScalar(r)).setPosition(_dp)
+  geo.geometry(DISH, _m, DISH_COLS[Math.floor(rnd() * DISH_COLS.length)], [LAYER.concrete, STYLE.solid, 0.4, 0])
+  _dx.normalize()
+  _dy.normalize()
+  _m.makeBasis(_dx, SKY, _dy).setPosition(_dp.addScaledVector(SKY, 0.03))
+  geo.box(_m, 0.025, r * 0.95, 0.025, POLE, [LAYER.concrete, STYLE.prop, 0.3, 1])
 }
 
 // An oil storage tank (Keamari's tank farm): a painted steel drum on the footprint, smooth-shaded, in welded

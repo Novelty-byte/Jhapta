@@ -266,14 +266,16 @@ export class Avatar {
     this.turn('head', X, pitch)
   }
 
-  // Sitting on the bike, hands on the bars: set on top of the Idle clip after the mixer runs.
-  riderPose(steer: number) {
+  // Sitting on the bike, hands on the bars: set on top of the Idle clip after the mixer runs. rest (0..1):
+  // stopped, the left leg comes off the footrest and the foot goes down to the road.
+  riderPose(steer: number, rest = 0) {
     for (const s of ['l', 'r']) {
       const sd = s === 'l' ? 1 : -1
-      this.turn(`thigh_${s}`, X, -1.4)
-      this.turn(`thigh_${s}`, Z, sd * 0.18)
-      this.turn(`calf_${s}`, X, 1.5)
-      this.turn(`foot_${s}`, X, -0.15)
+      const down = s === 'l' ? rest : 0
+      this.turn(`thigh_${s}`, X, -1.4 + down * 0.95)
+      this.turn(`thigh_${s}`, Z, sd * (0.18 + down * 0.22))
+      this.turn(`calf_${s}`, X, 1.5 - down * 1.15)
+      this.turn(`foot_${s}`, X, -0.15 + down * 0.1)
     }
     this.turn('spine_02', X, 0.28)
     for (const s of ['l', 'r']) {

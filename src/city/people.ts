@@ -45,6 +45,7 @@ export class Person {
   dodge = true // jumps out of the way of fast bikes (some are looking at their phones)
   frame = 0
   seen = false
+  lookYaw = 0 // the head's turn towards Shani (radians, to the left positive)
   private clip = ''
   constructor(asset: CharacterAsset) {
     this.avatar = new Avatar(asset, 1.6 + Math.random() * 0.18)
@@ -216,7 +217,18 @@ export class People {
       p.frame++
       const every = full < FULL ? 1 : d < 45 ? 2 : 3
       if (every === 1) full++
-      if (p.frame % every === 0) p.avatar.update(dt * every)
+      if (p.frame % every === 0) {
+        p.avatar.update(dt * every)
+        // a glance at Shani as he comes by: the head turns to him when he is close and in front or beside
+        let want = 0
+        if (d < 7 && (p.mode === 'walk' || p.mode === 'stop' || p.mode === 'vendor')) {
+          const a = Math.atan2(player.x - p.x, player.z - p.z) - p.h
+          const yaw = Math.atan2(Math.sin(a), Math.cos(a))
+          if (Math.abs(yaw) < 1.7) want = Math.max(-1.1, Math.min(1.1, yaw))
+        }
+        p.lookYaw += (want - p.lookYaw) * Math.min(1, dt * every * 4)
+        if (Math.abs(p.lookYaw) > 0.01) p.avatar.look(p.lookYaw)
+      }
       _m.compose(_v.set(p.x, y + 0.03, p.z), _q.identity(), _one).scale(_v.set(0.7, 1, 0.7))
       this.shadows.setMatrixAt(shadows++, _m)
     }

@@ -27,7 +27,7 @@ const _up = new THREE.Vector3(0, 1, 0)
 
 // Sitting on a bike with the hands round the grips (they move with the handlebar). Call after avatar.update().
 export function ridePose(a: Avatar, bike: Bike) {
-  a.riderPose(bike.steer)
+  a.riderPose(bike.steer, bike.rest)
   for (const [s, side] of [['L', 1], ['R', -1]] as const) {
     bike.grip(side, _g)
     _in.subVectors(bike.grip(-side, _o), _g).normalize() // along the bar, towards the middle
@@ -56,6 +56,7 @@ export class Player {
   vx = 0
   vz = 0
   private sp = 0 // walking speed
+  private lookYaw = 0 // the head's turn towards where the camera looks
   private shadow: THREE.Mesh
   private t = 0 // progress of getting on or off
   private from = new THREE.Vector3()
@@ -195,6 +196,14 @@ export class Player {
 
     a.update(dt)
     if (this.state === 'ride' || this.state === 'dismount') ridePose(a, this.bike)
+    // the head turns towards where the camera looks (within reach): looking round turns Shani's head too
+    let want = 0
+    if (this.state === 'walk' || this.state === 'ride') {
+      const d = Math.atan2(Math.sin(camYaw - this.heading), Math.cos(camYaw - this.heading))
+      if (Math.abs(d) < 2.2) want = Math.max(-1, Math.min(1, d)) * (this.state === 'ride' ? 0.6 : 0.85)
+    }
+    this.lookYaw += (want - this.lookYaw) * Math.min(1, dt * 5)
+    if (Math.abs(this.lookYaw) > 0.01) a.look(this.lookYaw)
     if (this.state === 'walk' || this.state === 'mount') {
       a.root.position.set(this.x, this.y, this.z)
       a.root.rotation.y = this.heading

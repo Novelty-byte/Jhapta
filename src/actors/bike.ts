@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { GeoBuilder, STYLE } from '../world/builder'
+import { GeoBuilder, STYLE, roundedExtrude } from '../world/builder'
 import { LAYER } from '../world/textures'
 import type { Collision } from '../world/collision'
 import type { Surface } from '../world/surface'
@@ -17,6 +17,8 @@ const LAMP = C(0xf1ead2)
 const REDLAMP = C(0xa3201a)
 const PLATE = C(0xe8e4d6)
 const MIRROR = C(0x343638)
+const AMBER = C(0xd98b1c)
+const ALLOY = C(0x8d8a84)
 
 const R_WHEEL = 0.29
 const WHEELBASE = 1.2
@@ -35,18 +37,48 @@ function M(x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy =
   return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz))
 }
 const CYL = new THREE.CylinderGeometry(1, 1, 1, 8)
+const CYL16 = new THREE.CylinderGeometry(1, 1, 1, 16)
 const SPHERE = new THREE.SphereGeometry(1, 10, 6)
+// the headlamp: a bowl behind (dome to -z), a domed lens in front (dome to +z), a chrome rim between
+const BOWL = new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2)
+const LENS = new THREE.SphereGeometry(1, 16, 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2)
+const RIM = new THREE.TorusGeometry(1, 0.13, 6, 20)
+// The tank: a teardrop, fuller and taller at the front, flat underneath, with dents for the knees.
+const TANK = (() => {
+  const g = new THREE.SphereGeometry(1, 18, 12)
+  const p = g.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i)
+    const z = p.getZ(i)
+    x *= (1 + 0.22 * z) * (1 - 0.1 * Math.exp(-(((z + 0.35) / 0.35) ** 2)) * (1 - y * y))
+    y *= 1 + 0.12 * z
+    if (y < -0.45) y = -0.45 + (y + 0.45) * 0.35
+    p.setXYZ(i, x, y, z)
+  }
+  return g
+})()
+// Profiles drawn from the side, x = metres behind the tank's back (so model z = -x), extruded across the bike:
+// the seat (rider, then a step up to the pillion) and the triangular side covers under it.
+const SEAT = roundedExtrude([[-0.06, 0.745], [0.61, 0.745], [0.61, 0.82], [0.57, 0.862], [0.37, 0.858], [0.31, 0.838], [0, 0.826], [-0.06, 0.795]], 0.22, 0.022).rotateY(Math.PI / 2)
+const COVER = roundedExtrude([[0.02, 0.745], [0.3, 0.745], [0.08, 0.52]], 0.025, 0.01, 2).rotateY(Math.PI / 2)
 
 function boxAt(g: GeoBuilder, x: number, y: number, z: number, w: number, h: number, d: number, col: THREE.Color, rx = 0, info = solid()) {
   // box() puts the bottom at y, so centre it
   g.box(M(x, y - h / 2, z, rx), w, h, d, col, info)
 }
-function rod(g: GeoBuilder, a: THREE.Vector3, b: THREE.Vector3, r: number, col: THREE.Color, info = solid()) {
+function rod(g: GeoBuilder, a: THREE.Vector3, b: THREE.Vector3, r: number, col: THREE.Color, info = solid(), geo = CYL) {
   const d = b.clone().sub(a)
   const len = d.length()
   _q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())
   _m.compose(a.clone().add(b).multiplyScalar(0.5), _q, _s.set(r, len, r))
-  g.geometry(CYL, _m, col, info)
+  g.geometry(geo, _m, col, info)
+}
+// A mudguard: a band with rolled edges over a wheel whose axle (along x) is at (y, z), from angle a0 to a1
+// (0 = behind, PI / 2 = on top, PI = in front).
+function guard(g: GeoBuilder, y: number, z: number, r: number, halfWidth: number, a0: number, a1: number, col: THREE.Color) {
+  const t = new THREE.TorusGeometry(r, 0.012, 5, 20, a1 - a0)
+  t.scale(1, 1, halfWidth / 0.012).rotateZ(a0).rotateY(Math.PI / 2)
+  g.geometry(t, M(0, y, z), col, solid(0.5))
 }
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 
@@ -66,36 +98,49 @@ function wheel() {
 function body(paint: THREE.Color) {
   const g = new GeoBuilder()
   const rz = -WHEELBASE / 2, fz = WHEELBASE / 2
-  // frame: backbone from the steering head down under the tank to the swingarm pivot
+  // frame: backbone from the steering head down under the tank to the swingarm pivot; seat rails
   rod(g, V(0, 0.86, fz - 0.18), V(0, 0.52, -0.05), 0.03, paint)
   rod(g, V(0, 0.52, -0.05), V(0, 0.42, -0.18), 0.03, paint)
+  for (const s of [-0.08, 0.08]) rod(g, V(s, 0.6, -0.06), V(s, 0.74, -0.6), 0.012, DARK)
   // swingarm and rear shocks
   for (const s of [-0.09, 0.09]) {
     rod(g, V(s, 0.36, -0.18), V(s, R_WHEEL, rz), 0.018, DARK)
     rod(g, V(s, R_WHEEL + 0.03, rz + 0.06), V(s, 0.72, -0.32), 0.022, CHROME, metal())
     rod(g, V(s, 0.47, -0.36), V(s, 0.6, -0.3), 0.032, DARK)
   }
-  // engine: cylinder head with fins, crankcase
+  // engine: crankcase with a round cover each side, cylinder head with fins; gear and kick levers
   boxAt(g, 0, 0.36, 0.04, 0.24, 0.2, 0.3, ENGINE, 0, metal(0.6))
   for (let i = 0; i < 4; i++) boxAt(g, 0, 0.42 + i * 0.035, 0.2 - i * 0.012, 0.2, 0.018, 0.16, ENGINE, -0.55, metal(0.6))
-  g.geometry(CYL, M(-0.13, 0.3, -0.02, 0, 0, Math.PI / 2, 0.11, 0.04, 0.11), CHROME, metal()) // side cover
-  // tank, side covers, seat
-  g.geometry(SPHERE, M(0, 0.86, 0.24, 0.12, 0, 0, 0.15, 0.1, 0.25), paint, solid(0.5))
-  boxAt(g, 0, 0.72, -0.12, 0.2, 0.16, 0.18, paint)
-  g.geometry(SPHERE, M(0, 0.79, -0.24, 0, 0, 0, 0.13, 0.055, 0.32), BLACK, solid(0.2)) // seat
-  boxAt(g, 0, 0.72, -0.27, 0.22, 0.06, 0.56, DARK)
-  // rear mudguard, carrier, tail light, number plate
-  boxAt(g, 0, 0.66, rz - 0.04, 0.13, 0.02, 0.42, paint, 0.35)
-  boxAt(g, 0, 0.78, -0.62, 0.24, 0.025, 0.34, DARK)
-  boxAt(g, 0, 0.66, rz - 0.27, 0.11, 0.05, 0.05, REDLAMP)
+  g.geometry(CYL16, M(-0.13, 0.3, -0.02, 0, 0, Math.PI / 2, 0.11, 0.04, 0.11), CHROME, metal())
+  g.geometry(SPHERE, M(0.12, 0.33, 0.04, 0, 0, 0, 0.035, 0.1, 0.11), ALLOY, metal())
+  rod(g, V(-0.15, 0.28, 0), V(-0.18, 0.29, 0.14), 0.01, DARK)
+  rod(g, V(0.16, 0.36, -0.1), V(0.19, 0.24, -0.26), 0.012, DARK)
+  // tank with its cap and knee pads; side covers and the box between them; the seat
+  g.geometry(TANK, M(0, 0.86, 0.24, 0.12, 0, 0, 0.15, 0.1, 0.25), paint, solid(0.5))
+  g.geometry(CYL16, M(0, 0.955, 0.28, 0, 0, 0, 0.035, 0.02, 0.035), CHROME, metal())
+  for (const s of [-1, 1]) g.geometry(SPHERE, M(s * 0.11, 0.84, 0.12, 0, 0, 0, 0.012, 0.045, 0.07), BLACK, solid(0.2))
+  for (const s of [-0.1, 0.1]) g.geometry(COVER, M(s, 0, 0), paint, solid(0.5))
+  boxAt(g, 0, 0.65, -0.13, 0.17, 0.16, 0.2, DARK)
+  g.geometry(SEAT, M(0, 0, 0), BLACK, solid(0.2))
+  // rear mudguard; a tubular carrier and grab rail; tail light and number plate
+  guard(g, R_WHEEL, rz, 0.335, 0.065, 0.28, Math.PI / 2 + 0.5, paint)
+  for (const s of [-0.125, 0.125]) rod(g, V(s, 0.765, -0.4), V(s, 0.775, -0.8), 0.01, CHROME, metal())
+  rod(g, V(-0.125, 0.775, -0.8), V(0.125, 0.775, -0.8), 0.01, CHROME, metal())
+  for (const z of [-0.66, -0.73]) rod(g, V(-0.125, 0.775, z), V(0.125, 0.775, z), 0.008, DARK)
+  boxAt(g, 0, 0.585, -0.84, 0.12, 0.05, 0.06, REDLAMP)
   g.box(M(0, 0.47, rz - 0.3, -0.25), 0.26, 0.14, 0.01, PLATE, solid(0.9))
-  // exhaust from the head, along the right side
+  // exhaust from the head, along the right side, into a round silencer
   rod(g, V(-0.06, 0.4, 0.22), V(-0.13, 0.26, 0.05), 0.022, CHROME, metal())
   rod(g, V(-0.13, 0.26, 0.05), V(-0.15, 0.3, -0.45), 0.024, CHROME, metal())
-  rod(g, V(-0.15, 0.3, -0.45), V(-0.15, 0.36, -0.72), 0.04, CHROME, metal())
-  // chain guard, footrests, kick and side stand
+  rod(g, V(-0.15, 0.3, -0.45), V(-0.15, 0.36, -0.72), 0.042, CHROME, metal(), CYL16)
+  rod(g, V(-0.15, 0.36, -0.72), V(-0.15, 0.362, -0.74), 0.03, DARK, solid(), CYL16)
+  // chain guard, footrests with rubber pegs, pillion pegs
   boxAt(g, 0.11, 0.33, -0.3, 0.02, 0.06, 0.62, DARK, -0.12)
   rod(g, V(-0.22, 0.3, -0.02), V(0.22, 0.3, -0.02), 0.012, DARK)
+  for (const s of [-1, 1]) {
+    rod(g, V(s * 0.15, 0.3, -0.02), V(s * 0.24, 0.3, -0.02), 0.02, BLACK)
+    rod(g, V(s * 0.12, 0.38, -0.42), V(s * 0.22, 0.38, -0.42), 0.016, BLACK)
+  }
   return g
 }
 
@@ -103,9 +148,19 @@ function fork(paint: THREE.Color) {
   // everything that turns with the handlebar, around the steering axis at the origin
   const g = new GeoBuilder()
   for (const s of [-0.075, 0.075]) rod(g, V(s, 0.1, 0.02), V(s, -0.55, 0.22), 0.022, CHROME, metal())
-  boxAt(g, 0, -0.26, 0.16, 0.12, 0.02, 0.38, paint, -0.25) // front mudguard
-  g.geometry(CYL, M(0, 0.0, 0.16, Math.PI / 2, 0, 0, 0.085, 0.09, 0.085), CHROME, metal()) // headlight shell
-  g.geometry(CYL, M(0, 0.0, 0.21, Math.PI / 2, 0, 0, 0.075, 0.01, 0.075), LAMP, solid(0.95))
+  guard(g, R_WHEEL - 0.86, 0.2, 0.33, 0.05, Math.PI / 2 - 0.45, Math.PI / 2 + 1.2, paint) // front mudguard
+  // round headlamp: black bowl on brackets from the fork, chrome rim, domed lens; indicators on stalks
+  g.geometry(BOWL, M(0, 0, 0.19, 0, 0, 0, 0.085, 0.085, 0.075), DARK, solid(0.3))
+  g.geometry(RIM, M(0, 0, 0.19, 0, 0, 0, 0.085, 0.085, 0.085), CHROME, metal())
+  g.geometry(LENS, M(0, 0, 0.19, 0, 0, 0, 0.077, 0.077, 0.025), LAMP, solid(0.95))
+  for (const s of [-1, 1]) {
+    rod(g, V(s * 0.075, 0, 0.05), V(s * 0.07, 0, 0.16), 0.008, DARK)
+    rod(g, V(s * 0.08, 0.04, 0.07), V(s * 0.17, 0.04, 0.09), 0.006, DARK)
+    g.geometry(SPHERE, M(s * 0.185, 0.04, 0.095, 0, 0, 0, 0.028, 0.022, 0.034), AMBER, solid(0.6))
+  }
+  // speedometer on the handlebar clamp, its face tilted to the rider
+  g.geometry(CYL16, M(0, 0.19, 0.04, -0.6, 0, 0, 0.048, 0.035, 0.048), DARK, solid(0.3))
+  g.geometry(CYL16, M(0, 0.2049, 0.0298, -0.6, 0, 0, 0.04, 0.004, 0.04), PLATE, solid(0.9))
   rod(g, V(-0.33, 0.24, -0.04), V(0.33, 0.24, -0.04), 0.012, CHROME, metal()) // handlebar
   rod(g, V(-0.33, 0.24, -0.04), V(-0.27, 0.13, 0.04), 0.012, CHROME, metal())
   rod(g, V(0.33, 0.24, -0.04), V(0.27, 0.13, 0.04), 0.012, CHROME, metal())
@@ -135,6 +190,7 @@ export class Bike {
   speed = 0 // signed, along the heading
   steer = 0
   leanAngle = 0
+  rest = 0 // 0..1, ridden and stopped: the rider's left foot goes down and the bike leans onto it
   rpm = 0
   throttle = 0
   gear = 1
@@ -174,7 +230,7 @@ export class Bike {
       const lamp = new THREE.BoxGeometry(0.07, 0.08, 0.07)
       for (const [x, c] of [[0.07, 0xff2a1a], [-0.07, 0x2a6bff]] as const) {
         const m = new THREE.Mesh(lamp, new THREE.MeshBasicMaterial({ color: c }))
-        m.position.set(x, 0.86, -0.7)
+        m.position.set(x, 0.815, -0.7)
         this.lean.add(m)
         this.beacon.push(m)
       }
@@ -272,8 +328,10 @@ export class Bike {
     const target = this.ridden ? 0.18 + 0.82 * Math.min(1, Math.max(0, (s - lo * 0.7) / (hi - lo * 0.7))) * (0.6 + 0.4 * this.throttle) : 0
     this.rpm += (target - this.rpm) * Math.min(1, dt * 5)
 
-    // lean from the turn, small bob over kerbs
-    const leanTarget = this.ridden ? Math.max(-0.55, Math.min(0.55, Math.atan((this.speed * yawRate) / 9.8))) : -0.12
+    // lean from the turn (or onto the rider's foot when stopped), small bob over kerbs
+    this.rest += ((this.ridden && s < 0.4 && thr < 0.05 ? 1 : 0) - this.rest) * Math.min(1, dt * 5)
+    const turnLean = Math.max(-0.55, Math.min(0.55, Math.atan((this.speed * yawRate) / 9.8)))
+    const leanTarget = this.ridden ? turnLean * (1 - this.rest) - 0.07 * this.rest : -0.12
     this.leanAngle += (leanTarget - this.leanAngle) * Math.min(1, dt * 6)
     const gy = surface.height(this.x, this.z)
     this.y += (gy - this.y) * Math.min(1, dt * 14)
