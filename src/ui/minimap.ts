@@ -72,6 +72,27 @@ export class Minimap {
     this.ctx = this.el.getContext('2d')!
   }
 
+  // Adds things built in the game (the Keamari yard's container blocks and fence) to the drawn map.
+  addOutlines(rings: [number, number][][], lines: [number, number, number, number][]) {
+    const g = this.map.getContext('2d')!
+    const X = (x: number) => (x - this.x0) * PPM, Y = (z: number) => (z - this.z0) * PPM
+    g.fillStyle = '#5e5448'
+    for (const r of rings) {
+      g.beginPath()
+      r.forEach(([x, z], i) => (i ? g.lineTo(X(x), Y(z)) : g.moveTo(X(x), Y(z))))
+      g.closePath()
+      g.fill()
+    }
+    g.strokeStyle = '#a39a8c'
+    g.lineWidth = 1.5
+    g.beginPath()
+    for (const [ax, az, bx, bz] of lines) {
+      g.moveTo(X(ax), Y(az))
+      g.lineTo(X(bx), Y(bz))
+    }
+    g.stroke()
+  }
+
   show(on: boolean) {
     this.el.hidden = !on
   }

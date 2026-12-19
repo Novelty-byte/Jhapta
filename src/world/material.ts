@@ -422,11 +422,40 @@ if (style < 0.5) {
     albedo = mix(albedo, rust, 0.35 * smoothstep(0.55, 0.8, fbm(vWall.xy * 0.7 + seed * 11.0)) * step(7.5, layer));
   } else if (style < 7.5) {
     albedo = vColor.rgb * (0.9 + 0.12 * vnoise(vWPos.xz * 3.0 + vWPos.y * 2.0));
-  } else {
+  } else if (style < 8.5) {
     float s = step(0.5, fract(u * 0.5));
     vec3 paintC = mix(vec3(0.07), vec3(0.85, 0.68, 0.15), s);
     float fade = smoothstep(0.3, 0.7, fbm(vec2(u * 0.3, 0.0) + 3.0));
     albedo = mix(tex * vColor.rgb, paintC * (0.7 + 0.3 * tex.r), 0.75 * fade);
+  } else if (style < 9.5) {
+    // shipping container: wlen is the face width (negative on the door end, 0 on top), u and y metres across and
+    // up the face. Corrugated sides (0.28 m ribs, fading out with distance), darker frame rails and corner posts,
+    // two doors with four lock bars on one end, rust along the bottom rail and in patches.
+    float cw = abs(wlen);
+    float side = 1.0 - step(0.5, abs(vWNrm.y));
+    float rib = 0.5 + 0.5 * cos(u * 22.44);
+    float ribs = side * (1.0 - smoothstep(0.04, 0.14, fw));
+    float frame = side * max(max(1.0 - step(0.16, y), step(top - 0.13, y)), max(1.0 - step(0.13, u), step(cw - 0.13, u)));
+    float doorEnd = side * step(wlen, -0.5);
+    float bar = min(min(abs(u - 0.38), abs(u - 0.82)), min(abs(u - cw + 0.82), abs(u - cw + 0.38)));
+    float bars = doorEnd * (1.0 - step(0.03, bar)) * step(0.2, y) * step(y, top - 0.2);
+    float gap = doorEnd * (1.0 - step(0.015, abs(u - cw * 0.5)));
+    albedo = mix(vec3(0.6), tex, 0.4) * vColor.rgb;
+    albedo *= mix(1.0, 0.8 + 0.3 * rib, ribs * (1.0 - frame));
+    albedo *= 1.0 - 0.3 * frame;
+    albedo = mix(albedo, vec3(0.5, 0.5, 0.48), 0.85 * bars);
+    albedo *= 1.0 - 0.7 * gap;
+    vec3 rust = textureGrad(tArr, vec3(vWall.xy / 2.0, 8.0), dWx / 2.0, dWy / 2.0).rgb * vec3(0.72, 0.5, 0.36);
+    float rs = smoothstep(0.62, 0.86, fbm(vec2(u * 0.6, y * 1.4) + seed * 13.0)) + side * (1.0 - smoothstep(0.0, 0.45, y)) * vnoise(vec2(u * 3.0, seed * 20.0));
+    albedo = mix(albedo, rust, 0.45 * clamp(rs, 0.0, 1.0));
+  } else {
+    // storage tank: painted steel in welded courses every 2.4 m, rust running down from the seams, dirt at the foot
+    albedo = mix(vec3(0.74), tex, 0.3) * vColor.rgb;
+    float seamD = abs(fract(y / 2.4 + 0.5) - 0.5) * 2.4;
+    albedo *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, max(fw * 1.5, 0.03), seamD));
+    float run = smoothstep(0.55, 0.9, vnoise(vec2((vWPos.x + vWPos.z) * 1.1 + seed * 17.0, 0.0))) * (1.0 - fract(y / 2.4));
+    albedo = mix(albedo, albedo * vec3(0.7, 0.58, 0.48), 0.45 * run);
+    albedo *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 1.2, y));
   }
   shadow = mix(gl.r, 1.0, smoothstep(1.0, 6.0, vWPos.y));
   ao = mix(0.55, 1.0, max(gl.g, smoothstep(1.0, 6.0, vWPos.y))); // street-level AO only

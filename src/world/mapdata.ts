@@ -18,6 +18,7 @@ export interface MapBuilding {
   s: number // seed 0..1
   e: number[] // indices of street-facing edges
   x?: number // 1 = filler block outside the playable box
+  k?: number // 1 = storage tank
 }
 
 export interface MapRoad {

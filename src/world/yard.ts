@@ -15,6 +15,8 @@ const COLORS = [0x8e3b2a, 0x2f5d8a, 0x2f6b4a, 0x8a8f94, 0xc0682a, 0xd8d4c8, 0x6b
 
 export interface Yard {
   places: Record<string, [number, number]>
+  rings: [number, number][][] // container blocks and the booth (world x, z), for the minimap
+  fence: [number, number, number, number][] // fence lines
   heading: number // the way into the yard from the back gap (towards the gate)
   guards: [number, number][][] // patrol paths
   local(x: number, z: number): [number, number]
@@ -44,8 +46,11 @@ export function buildYard(world: World): Yard {
     const [wx, wz] = local(x, z)
     return new THREE.Matrix4().makeRotationY(yaw + ry).setPosition(wx, y, wz)
   }
+  const rings: [number, number][][] = []
+  const fences: [number, number, number, number][] = []
   const block = (x0: number, z0: number, x1: number, z1: number) => {
     const ring = [local(x0, z0), local(x1, z0), local(x1, z1), local(x0, z1)]
+    rings.push(ring)
     // counter-clockwise in world x/z
     let area = 0
     for (let i = 0; i < 4; i++) area += ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1]
@@ -55,8 +60,15 @@ export function buildYard(world: World): Yard {
   const geo = new GeoBuilder()
   const prop = (seed: number): [number, number, number, number] => [LAYER.corrugated, STYLE.prop, seed, 1]
   const metal = (seed: number): [number, number, number, number] => [LAYER.rust, STYLE.prop, seed, 1]
+  // each face on its own, so the shader knows its width and which end has the doors (style container)
+  const rndC = rng(0.2417) // container seeds: their own stream, so the yard's layout stays put
   const container = (x: number, y: number, z: number, long: boolean, c: THREE.Color, ry = 0) => {
-    geo.box(M(x, y, z, ry), long ? 12.2 : 6.1, 2.6, 2.44, c.clone().multiplyScalar(0.85 + rnd() * 0.3), prop(rnd()))
+    const L = long ? 12.2 : 6.1, m = M(x, y, z, ry), col = c.clone().multiplyScalar(0.85 + rnd() * 0.3), sd = rndC()
+    const face = (w: number): [number, number, number, number] => [LAYER.corrugated, STYLE.container, sd, w]
+    geo.box(m, L, 2.6, 2.44, col, face(L), undefined, 0b111100) // the long sides
+    geo.box(m, L, 2.6, 2.44, col, face(-2.44), undefined, 0b111011) // the door end (+x)
+    geo.box(m, L, 2.6, 2.44, col, face(2.44), undefined, 0b110111) // the closed end
+    geo.box(m, L, 2.6, 2.44, col, face(0), undefined, 0b101111) // the roof
   }
 
   // paved: a concrete apron over the whole yard, and out to the road at the gate
@@ -109,6 +121,7 @@ export function buildYard(world: World): Yard {
     for (let s = 0; s <= len; s += 3) geo.box(M(x0 + ((x1 - x0) * s) / len, 0, z0 + ((z1 - z0) * s) / len), 0.12, 2.5, 0.12, new THREE.Color(0x5c5a55), metal(rnd()))
     const [ax, az] = local(x0, z0), [bx, bz] = local(x1, z1)
     col.addSegment(ax, az, bx, bz)
+    fences.push([ax, az, bx, bz])
   }
   const back = -30 // the gap in the back fence
   fence(-HX, -HZ, -5, -HZ)
@@ -135,28 +148,64 @@ export function buildYard(world: World): Yard {
     const [wx, wz] = local(x, z)
     glow.setMatrixAt(i, M(x, 17.95, z))
     col.addCircle(wx, wz, 0.3)
-    world.paintLight(wx, wz, 30, '255,226,170', 0.6)
+    world.paintLight(wx, wz, 32, '255,226,170', 0.78)
   })
   const [gx, gz] = local(back, HZ + 4)
   world.paintLight(gx, gz, 10, '255,206,140', 0.5)
   glow.frustumCulled = false
   world.group.add(glow)
+  // the beam under each floodlight, seen in the night haze
+  const cones = new THREE.InstancedMesh(new THREE.ConeGeometry(9, 17.5, 20, 1, true), beamMaterial(), heads.length)
+  heads.forEach(([x, z], i) => cones.setMatrixAt(i, M(x, 17.75 - 17.5 / 2, z)))
+  cones.frustumCulled = false
+  cones.renderOrder = 2
+  world.group.add(cones)
   // two gantry cranes over the back of the yard
+  const rndK = rng(0.733) // crane details: their own stream
+  const strut = (a: [number, number, number], b: [number, number, number], t: number, c: THREE.Color) => {
+    const [ax, az] = local(a[0], a[2]), [bx, bz] = local(b[0], b[2])
+    const d = new THREE.Vector3(bx - ax, b[1] - a[1], bz - az)
+    const len = d.length()
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())
+    geo.box(new THREE.Matrix4().compose(new THREE.Vector3(ax, a[1], az), q, new THREE.Vector3(1, 1, 1)), t, len, t, c, metal(rndK()))
+  }
+  const warn: [number, number, number][] = []
   for (const x of [-35, 25]) {
     const c = new THREE.Color(0xd8a422)
     for (const dx of [-7, 7]) for (const dz of [-6, 6]) geo.box(M(x + dx, 0, HZ + 6 + dz), 1.1, 26, 1.1, c, metal(rnd()))
     geo.box(M(x, 26, HZ + 0), 16, 1.6, 1.6, c, metal(rnd()))
     geo.box(M(x, 26, HZ + 12), 16, 1.6, 1.6, c, metal(rnd()))
     geo.box(M(x, 27.6, HZ + 6), 3, 2.4, 14, c, metal(rnd()))
+    // bracing up the sides (clear of the ground, where the way in runs between the legs), girders along the top
+    for (const dx of [-7, 7]) {
+      strut([x + dx, 9, HZ], [x + dx, 25, HZ + 12], 0.35, c)
+      strut([x + dx, 9, HZ + 12], [x + dx, 25, HZ], 0.35, c)
+      geo.box(M(x + dx, 8.6, HZ + 6), 0.6, 0.6, 12, c, metal(rndK()))
+      geo.box(M(x + dx, 25.2, HZ + 6), 0.9, 0.9, 12, c, metal(rndK()))
+    }
+    // the operator's cab under the trolley, the spreader on its cables, a ladder up one leg
+    geo.box(M(x + 2.2, 23.2, HZ + 6), 2.2, 2.4, 2.4, new THREE.Color(0xe2ddd0), metal(rndK()))
+    geo.box(M(x, 15.5, HZ + 6), 1.8, 0.45, 12, new THREE.Color(0x3a3834), metal(rndK()))
+    for (const sx of [-0.6, 0.6]) for (const sz of [-4, 4]) strut([x + sx, 15.9, HZ + 6 + sz], [x + sx * 0.5, 27.6, HZ + 6 + sz * 0.3], 0.04, new THREE.Color(0x1c1c1c))
+    for (let h = 1; h < 25; h += 0.4) geo.box(M(x - 7.75, h, HZ), 0.05, 0.05, 0.5, new THREE.Color(0x6a6660), metal(rndK()))
+    for (const dx of [-8, 8]) for (const dz of [0, 12]) warn.push([x + dx, 27.7, HZ + dz])
   }
+  // red warning lights on the crane tops
+  const red = new THREE.InstancedMesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), new THREE.MeshBasicMaterial({ color: 0xff3020, fog: false }), warn.length)
+  warn.forEach(([x, y, z], i) => red.setMatrixAt(i, M(x, y, z)))
+  red.frustumCulled = false
+  world.group.add(red)
 
   const mesh = new THREE.Mesh(geo.build(), world.material)
   mesh.matrixAutoUpdate = false
   world.group.add(mesh)
 
   const p = (x: number, z: number) => local(x, z)
+  rings.push([local(-9.6, -HZ + 1.4), local(-7.4, -HZ + 1.4), local(-7.4, -HZ + 3.6), local(-9.6, -HZ + 3.6)])
   return {
     local,
+    rings,
+    fence: fences,
     heading: Math.atan2(-Z.x, -Z.y),
     places: {
       start: p(back, HZ + 7), // outside the back gap, on foot
@@ -175,4 +224,40 @@ export function buildYard(world: World): Yard {
       [p(-HX + 8, 13), p(-8, 13)],
     ],
   }
+}
+
+// The beam of light under a floodlight: an open cone, brightest at the lamp and towards its middle as seen from
+// here, fading out down to the ground and with distance. Additive, so it reads in the night haze.
+function beamMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0xffe3b0) } },
+    vertexShader: /* glsl */ `
+      varying float vUp;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying float vDist;
+      void main() {
+        vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vUp = uv.y;
+        vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+        vV = cameraPosition - wp.xyz;
+        vDist = length(vV);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      varying float vUp;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying float vDist;
+      void main() {
+        float face = abs(dot(normalize(vN), vV / max(vDist, 0.001)));
+        float a = 0.085 * vUp * vUp * face * exp(-vDist * 0.012);
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  })
 }

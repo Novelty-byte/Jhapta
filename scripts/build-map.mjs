@@ -179,11 +179,21 @@ function hash(n) {
   h = Math.imul(h ^ (h >>> 13), 3266489909)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
+// Storage tanks: tagged as such, or (Keamari's tank farm, mostly traced as plain buildings) a round outline.
+function isRound(pts) {
+  if (pts.length < 12) return false
+  const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length
+  const rs = pts.map(([x, z]) => Math.hypot(x - cx, z - cz))
+  const mean = rs.reduce((s, r) => s + r, 0) / rs.length
+  return mean > 3 && rs.every((r) => Math.abs(r - mean) < mean * 0.12)
+}
 const footprints = []
 for (const w of ways.values()) {
   const t = w.tags || {}
   if (!t.building || t.building === 'no' || w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue
-  footprints.push({ id: w.id, pts: wayPts(w).slice(0, -1), levels: parseInt(t['building:levels'], 10) })
+  const pts = wayPts(w).slice(0, -1)
+  const tank = t.man_made === 'storage_tank' || (name === 'keamari' && isRound(pts))
+  footprints.push({ id: w.id, pts, levels: parseInt(t['building:levels'], 10), tank })
 }
 for (const e of osm.elements) {
   if (e.type !== 'relation' || !(e.tags || {}).building) continue
@@ -213,6 +223,72 @@ for (let x = play.x0 - FILL; x < play.x1 + FILL; x += 26) {
   }
 }
 
+// Keamari's town blocks have almost no buildings in the data. The smaller empty blocks within sight of the yard
+// get rows of low houses along their edges (generated, deterministic), leaving the big open port lots, the tank
+// farm, the container yard's lot (built in the game) and the spawn corner open.
+if (name === 'keamari') {
+  const offsetPoly = (paths, d) => {
+    const co = new C.ClipperOffset(2, 0.25 * SC)
+    co.AddPaths(paths, C.JoinType.jtMiter, C.EndType.etClosedPolygon)
+    const out = new C.Paths()
+    co.Execute(out, d * SC)
+    return out
+  }
+  const keepOpen = [
+    rect({ x0: -380 - 95, z0: 289 - 85, x1: -380 + 95, z1: 289 + 85 }), // the yard (game) and room round it
+    rect({ x0: play.x0, z0: play.z0, x1: play.x0 + 70, z1: play.z0 + 70 }), // where Shani lands before a mission places him
+  ]
+  const tanks = footprints.filter((f) => f.tank).map((f) => toPath(f.pts))
+  const built = footprints.filter((f) => !f.tank).map((f) => toPath(f.pts))
+  const blocked = union([...paved, ...greenArea, ...offsetPoly(built, 2), ...offsetPoly(tanks, 9), ...keepOpen])
+  const tree = clip(C.ClipType.ctDifference, [rect(play)], blocked, true)
+  let gid = 1, made = 0
+  for (const ex of C.JS.PolyTreeToExPolygons(tree)) {
+    const outer = ex.outer.map((p) => [p.X / SC, p.Y / SC])
+    const area = Math.abs(C.Clipper.Area(ex.outer)) / (SC * SC)
+    if (area < 150 || area > 16000) continue
+    // only within sight of the yard (mission 6 is at night: the haze hides the rest)
+    const bx = outer.reduce((t, p) => t + p[0], 0) / outer.length, bz = outer.reduce((t, p) => t + p[1], 0) / outer.length
+    if (Math.hypot(bx + 380, bz - 289) > 520) continue
+    // the block's own axes: the outline edge whose direction gives the smallest bounding box
+    let best = null
+    for (let i = 0; i < outer.length; i++) {
+      const [ax, az] = outer[i], [bx, bz] = outer[(i + 1) % outer.length]
+      const th = Math.atan2(bz - az, bx - ax), c = Math.cos(th), s = Math.sin(th)
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+      for (const [x, z] of outer) { const u = x * c + z * s, v = -x * s + z * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v) }
+      const a = (x1 - x0) * (y1 - y0)
+      if (!best || a < best.a) best = { a, th, x0, x1, y0, y1 }
+    }
+    const short = Math.min(best.x1 - best.x0, best.y1 - best.y0)
+    if (short < 8) continue
+    const depth = Math.min(12, short / 2)
+    const blockPaths = [ex.outer, ...ex.holes]
+    const band = clip(C.ClipType.ctDifference, blockPaths, offsetPoly(blockPaths, -depth))
+    // cut the band into plots on a grid along the block's axes
+    const c = Math.cos(best.th), s = Math.sin(best.th)
+    const toWorld = (u, v) => [u * c - v * s, u * s + v * c]
+    let u = best.x0
+    while (u < best.x1) {
+      const w = 6.5 + hash(gid * 7919 + 13) * 4
+      for (let v = best.y0; v < best.y1; v += depth) {
+        const cell = toPath([toWorld(u, v), toWorld(u + w, v), toWorld(u + w, v + depth), toWorld(u, v + depth)])
+        for (const piece of clip(C.ClipType.ctIntersection, band, [cell])) {
+          const a = Math.abs(C.Clipper.Area(piece)) / (SC * SC)
+          if (a < 30) continue
+          const r = hash(gid * 131 + 7)
+          footprints.push({ id: 800000000 + gid, pts: piece.map((p) => [p.X / SC, p.Y / SC]), levels: 2 + Math.floor(r * 3), generated: true })
+          gid++
+          made++
+        }
+      }
+      u += w
+      gid++
+    }
+  }
+  console.log(`keamari: ${made} generated houses, ${tanks.length} tanks`)
+}
+
 const buildings = []
 for (const f of footprints) {
   if (f.pts.length < 3) continue
@@ -237,8 +313,9 @@ for (const f of footprints) {
       if (len < 2.5) continue
       if (nearRoad((a[0] + b[0]) / 2 + (dz / len) * 1.5, (a[1] + b[1]) / 2 - (dx / len) * 1.5)) shop.push(i)
     }
-    const b = { r: ring.flatMap(([x, z]) => [Math.round(x * 10), Math.round(z * 10)]), f: floors, s: +seed.toFixed(3), e: f.filler ? [] : shop }
+    const b = { r: ring.flatMap(([x, z]) => [Math.round(x * 10), Math.round(z * 10)]), f: floors, s: +seed.toFixed(3), e: f.filler || f.tank || (f.generated && seed < 0.45) ? [] : shop }
     if (f.filler) b.x = 1
+    if (f.tank) b.k = 1
     buildings.push(b)
   }
 }

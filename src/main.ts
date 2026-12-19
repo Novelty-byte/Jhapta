@@ -78,7 +78,10 @@ let night = false
 function setNight(on: boolean) {
   night = on
   setAtmosphere(scene, renderer, lights, sky, on ? NIGHT : AFTERNOON)
-  ;(skyline.material as THREE.MeshBasicMaterial).color.setScalar(on ? 0.13 : 1)
+  // at night the far silhouettes sit just above the dark sky (a flat 0.13 left them as beige boxes against it)
+  const sk = (skyline.material as THREE.MeshBasicMaterial).color
+  if (on) sk.setRGB(0.024, 0.027, 0.05)
+  else sk.setScalar(1)
   world.setNight(on)
 }
 
@@ -245,8 +248,10 @@ if (view === 'top' || view === 'street') {
       showStatus('Keamari load ho raha hai… <small>(Loading Keamari…)</small>')
       try {
         keamari = await createWorld('keamari', renderer, atmo, WORLD_OPTS)
-        useYard(buildYard(keamari))
+        const yard = buildYard(keamari)
+        useYard(yard)
         minimapK = new Minimap(keamari.map, null)
+        minimapK.addOutlines(yard.rings, yard.fence)
         scene.add(keamari.group)
         await renderer.compileAsync(scene, camera)
         scene.remove(keamari.group)

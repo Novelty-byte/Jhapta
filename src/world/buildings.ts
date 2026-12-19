@@ -45,6 +45,10 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     const cx = ring.reduce((s, p) => s + p[0], 0) / n
     const cz = ring.reduce((s, p) => s + p[1], 0) / n
     const geo = worldTile(cx, cz)
+    if (b.k === 1) {
+      footprints.push({ ring, height: storageTank(geo, ring, cx, cz, b.s) })
+      continue
+    }
     const dec = decalTile(cx, cz)
     const fac = facadeTile(cx, cz)
     const near = nearTile(cx, cz)
@@ -137,6 +141,51 @@ export function buildBuildings(map: MapData, worldTile: (x: number, z: number) =
     }
   }
   return footprints
+}
+
+// An oil storage tank (Keamari's tank farm): a painted steel drum on the footprint, smooth-shaded, in welded
+// courses (style tank), a low cone roof and a ladder up one side. Height from the diameter. Returns the height.
+const TANK_PAINT = [0xe9e6de, 0xdcd9d0, 0xcdd2cd, 0xd8d0bc, 0xb8c3b6].map((c) => new THREE.Color(c))
+const LADDER = new THREE.Color(0x5a5852)
+function storageTank(geo: GeoBuilder, ring: [number, number][], cx: number, cz: number, seed: number) {
+  const r = ring.reduce((m, [x, z]) => Math.max(m, Math.hypot(x - cx, z - cz)), 0)
+  const h = Math.min(20, Math.max(6, r * 1.1 + 4))
+  const col = TANK_PAINT[Math.floor(fract(seed * 9.1) * TANK_PAINT.length)]
+  const n = ring.length
+  const radial = (count: number) => {
+    // smooth shading: each vertex's normal points out from the tank's axis
+    const k = geo.nrm.length - count * 3
+    for (let i = 0; i < count; i++) {
+      const x = geo.pos[k + i * 3] - cx, z = geo.pos[k + i * 3 + 2] - cz, l = Math.hypot(x, z) || 1
+      geo.nrm[k + i * 3] = x / l
+      geo.nrm[k + i * 3 + 1] = 0
+      geo.nrm[k + i * 3 + 2] = z / l
+    }
+  }
+  const apex: [number, number, number] = [cx, h + r * 0.16, cz]
+  const roof = col.clone().multiplyScalar(0.88)
+  for (let i = 0; i < n; i++) {
+    const a = ring[i], c = ring[(i + 1) % n]
+    const dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz)
+    if (len < 0.05) continue
+    geo.quad([a[0], -0.3, a[1]], [c[0], -0.3, c[1]], [c[0], h, c[1]], [a[0], h, a[1]], [dz / len, 0, -dx / len], col,
+      [0, -0.3, h], [len, -0.3, h], [len, h, h], [0, h, h], [LAYER.lightPlaster, STYLE.tank, seed, len])
+    radial(6)
+    // roof facet, facing out and up
+    const ux = c[0] - a[0], uz = c[1] - a[1], vx = apex[0] - a[0], vy = apex[1] - h, vz = apex[2] - a[1]
+    const nx = -uz * vy, ny = uz * vx - ux * vz, nz = ux * vy // (c - a) x (apex - a), turned to face up below
+    const nl = Math.hypot(nx, ny, nz) || 1
+    const up = ny < 0 ? -1 : 1
+    const w0: [number, number, number] = [0, 0, 0]
+    geo.tri([a[0], h, a[1]], [c[0], h, c[1]], apex, [(nx / nl) * up, (ny / nl) * up, (nz / nl) * up], roof, w0, w0, w0, [LAYER.concrete, STYLE.roof, seed, 0])
+  }
+  // a ladder up the side facing the seed's way
+  const ang = seed * Math.PI * 2
+  _x.set(Math.cos(ang + Math.PI / 2), 0, Math.sin(ang + Math.PI / 2))
+  _z.set(Math.cos(ang), 0, Math.sin(ang))
+  _m.makeBasis(_x, _y, _z).setPosition(cx + Math.cos(ang) * (r + 0.25), 0, cz + Math.sin(ang) * (r + 0.25))
+  geo.box(_m, 0.55, h + 1.1, 0.06, LADDER, [LAYER.rust, STYLE.prop, seed, 1])
+  return h
 }
 
 // A solid piece standing out from a wall (world material): centred at u along the edge, bottom at y,

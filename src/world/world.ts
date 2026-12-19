@@ -69,11 +69,15 @@ export async function createWorld(name: 'saddar' | 'keamari', renderer: THREE.We
   const worldTile = tiles(worldB)
   const nearTile = tiles(nearB)
 
+  // a breath between the big steps, so the page doesn't freeze for the whole build (Keamari takes seconds)
+  const breathe = () => new Promise((r) => setTimeout(r, 0))
   buildGround(map, worldTile)
+  await breathe()
   const empress = saddar ? siteEmpress(map) : null
   const surface = new Surface(map)
   const footprints = buildBuildings(map, worldTile, tiles(decalB), tiles(facadeB), nearTile, empress?.centre ?? [0, 0], surface)
   if (empress) footprints.push(...empress.footprints)
+  await breathe()
 
   // collision: every building outline, a line across each blocked exit, and the edge of the playable box
   const collision = new Collision()
@@ -93,8 +97,10 @@ export async function createWorld(name: 'saddar' | 'keamari', renderer: THREE.We
   buildClutter(map, worldTile, nearTile, surface, collision, foliage)
   const stalls = buildStreet(map, nearTile, tiles(facadeB), surface, collision)
   const lamps = buildLamps(map, worldTile, surface, collision)
+  await breathe()
 
   const light = bakeGroundLight(footprints, map.ext, atmo.sunDir, opts.lightPpm)
+  await breathe()
   const dayRefl = atmo.zenith.clone().lerp(atmo.horizon, 0.4), nightRefl = new THREE.Color(0x0c0e16)
   const worldRefl = dayRefl.clone(), modelRefl = dayRefl.clone()
   const worldMat = createWorldMaterial({ textures, light, night: lamps.texture, rect: map.ext, skyReflection: worldRefl })

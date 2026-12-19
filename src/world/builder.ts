@@ -11,6 +11,8 @@ export const STYLE = {
   prop: 6, // textured prop, uv in metres
   solid: 7, // painted surface, vertex colour only
   kerb: 8, // kerb face with painted stripes
+  container: 9, // shipping container face; aInfo.w = face width (negative on the door end, 0 on top)
+  tank: 10, // storage tank wall: painted steel in welded courses
 } as const
 
 export type Vec3 = [number, number, number]
