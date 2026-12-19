@@ -21,6 +21,7 @@ const CREDITS = [
   ['Map data', '© OpenStreetMap contributors, ODbL (Saddar and Keamari).'],
   ['Textures', 'ambientCG, CC0: Asphalt031, Concrete036, Plaster007, PaintedPlaster016, Concrete034, Bricks084, PavingStones128, Ground103, Metal041B, CorrugatedSteel005, Grass004. Poly Haven, CC0: sandstone_blocks_08, worn_corrugated_iron, rusty_metal_sheet (Empress Market, modelled for this game in Blender).'],
   ['Characters', 'Built with MPFB (MakeHuman for Blender) from the MakeHuman system assets, CC0 (bodies, skins, eyes, eyebrows, eyelashes, hair, clothes, shoes, teeth, tongue). Face expressions: faceunits01 ARKit face shapes by Mika Suominen, CC0. Animation: Quaternius Ultimate Modular Men clips, CC0. Kameez and dupatta made in the build script.'],
+  ['Voices', 'Eenu and Umaima.'],
   ['Font', 'Noto Nastaliq Urdu, SIL Open Font License 1.1.'],
   ['Sounds', 'BigSoundBank, CC0: #281, #603, #3030, #2987, #906, #257, #260, #2520, #3594. Music, stings, sirens and the typing click are made in code.'],
   ['Modelled in Blender', 'The traffic (buses, cars, rickshaws, pickups), the goods truck, AC units, roof water tanks and chhatris, made for this game (no outside assets).'],
