@@ -1,9 +1,11 @@
 import { typeClick } from '../audio/sfx'
 import type { Music } from '../audio/music'
+import { speak, type Voice } from '../audio/voice'
 
 // Typed captions (plan section 13): Roman Urdu typed out at about 35 letters a second with a click per letter,
 // the English subtitle under it, then held long enough to read (1 s plus a little per word).
 // context: top, sets the scene. say: bottom, speaker's name in colour. title: mission start, top centre.
+// A line with a recording (audio/voice.ts) plays it as it starts and stays up until the voice ends.
 export interface Line {
   kind: 'context' | 'say' | 'title'
   text: string
@@ -25,6 +27,8 @@ export class Captions {
   private timer = 0
   private done: (() => void) | null = null
   private finishTyping: (() => void) | null = null
+  private voice: Voice | null = null
+  private voiceTimer = 0
   onType: ((typing: boolean) => void) | null = null
 
   constructor(music: Music) {
@@ -59,14 +63,17 @@ export class Captions {
     return new Promise<void>((resolve) => {
       this.done = resolve
       let n = 0
+      const voice = (this.voice = speak(l.text, !!l.who?.includes('(phone)')))
+      const end = performance.now() + (voice ? voice.duration * 1000 : 0)
       const hold = () => {
         this.finishTyping = null
-        this.music.duck(false)
-        this.onType?.(false)
+        const left = end - performance.now()
+        if (left > 0) this.voiceTimer = window.setTimeout(() => this.quiet(), left)
+        else this.quiet()
         text.textContent = l.text
         sub.hidden = !l.sub
         clearInterval(this.timer)
-        this.timer = window.setTimeout(() => this.next(), (readTime(l) - l.text.length / CPS) * 1000)
+        this.timer = window.setTimeout(() => this.next(), Math.max((readTime(l) - l.text.length / CPS) * 1000, left + 400))
       }
       this.finishTyping = hold
       this.music.duck(true)
@@ -74,7 +81,7 @@ export class Captions {
       this.timer = window.setInterval(() => {
         n++
         text.textContent = l.text.slice(0, n)
-        if (l.text[n - 1] && l.text[n - 1] !== ' ') typeClick()
+        if (!voice && l.text[n - 1] && l.text[n - 1] !== ' ') typeClick()
         if (n >= l.text.length) hold()
       }, 1000 / CPS)
     })
@@ -86,8 +93,24 @@ export class Captions {
     else this.next()
   }
 
+  // The line has finished typing and its voice (if any) has ended: the music comes back up.
+  private quiet() {
+    clearTimeout(this.voiceTimer)
+    this.voice = null
+    this.music.duck(false)
+    this.onType?.(false)
+  }
+
+  // Cuts a voice short (the line was skipped or replaced).
+  private hush() {
+    if (!this.voice) return
+    this.voice.stop()
+    this.quiet()
+  }
+
   private next() {
     clearTimeout(this.timer)
+    this.hush()
     const d = this.done
     this.done = null
     d?.()
@@ -96,6 +119,7 @@ export class Captions {
   clear() {
     clearInterval(this.timer)
     clearTimeout(this.timer)
+    this.hush()
     if (this.finishTyping) {
       this.finishTyping = null
       this.music.duck(false)

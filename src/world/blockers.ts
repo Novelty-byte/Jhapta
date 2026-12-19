@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { GeoBuilder, rng } from './builder'
 import type { MapData } from './mapdata'
-import { CAR_COLORS, CONTAINER_COLORS, at, barricade, bus, car, cone, container, drum, jcb, mound, pipes, shamiana } from './props'
+import { CONTAINER_COLORS, at, barricade, cone, container, drum, jcb, mound, pipes, shamiana } from './props'
+import { parkVehicle } from '../city/vehicles'
 
 export type BlockerKind = 'naka' | 'jam' | 'containers' | 'dugup' | 'shamiana'
 
@@ -47,10 +48,10 @@ export function buildBlockers(map: MapData, worldTile: (x: number, z: number) =>
         let z = -1.5 - rnd() * 1.5
         for (let k = 0; k < 4; k++) {
           if (k === 1 && l === 0 && e.w >= 9 && rnd() < 0.6) {
-            bus(geo, at(m, x, 0, z - 4.75, 0, Math.PI / 2 + (rnd() - 0.5) * 0.08, 0), rnd())
+            parkVehicle(geo, 'bus', at(m, x, 0, z - 4.75, 0, Math.PI / 2 + (rnd() - 0.5) * 0.08, 0), rnd())
             z -= 10.8
           } else {
-            car(geo, at(m, x + (rnd() - 0.5) * 0.5, 0, z - 1.9, 0, Math.PI / 2 + (rnd() - 0.5) * 0.15, 0), CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)], rnd())
+            parkVehicle(geo, 'car', at(m, x + (rnd() - 0.5) * 0.5, 0, z - 1.9, 0, Math.PI / 2 + (rnd() - 0.5) * 0.15, 0), (rnd() + rnd()) % 1)
             z -= 4.6 + rnd() * 0.8
           }
         }

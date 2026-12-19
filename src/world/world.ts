@@ -7,6 +7,7 @@ import { buildBuildings } from './buildings'
 import { siteEmpress, empressModel } from './empress'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { loadKit } from './kit'
+import { loadVehicles } from '../city/vehicles'
 import { buildBlockers } from './blockers'
 import { bakeGroundLight } from './lightmap'
 import { createWorldMaterial, createDecalMaterial, createModelMaterial, worldNight, setCharacterLamps } from './material'
@@ -55,7 +56,7 @@ export async function createWorld(name: 'saddar' | 'keamari', renderer: THREE.We
   const saddar = name === 'saddar'
   const [map, textures, market, marketLight] = await Promise.all([loadMap(name), loadWorldTextures(renderer, opts.textureSize),
     saddar ? new GLTFLoader().loadAsync('/models/empress.glb') : null, saddar ? new THREE.TextureLoader().loadAsync('/models/empress_light.png') : null,
-    loadKit()])
+    loadKit(), loadVehicles()])
   if (marketLight) marketLight.flipY = false // glTF texture coordinates
   const T = map.tile
   const tiles = (store: Map<string, GeoBuilder>) => (x: number, z: number) => {

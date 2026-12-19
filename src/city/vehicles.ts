@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { GeoBuilder, STYLE } from '../world/builder'
 import { at, CAR_COLORS } from '../world/props'
 
@@ -25,21 +26,28 @@ export interface VehicleModel {
 }
 
 const C = (hex: number) => new THREE.Color(hex)
+const WHITE = C(0xffffff)
 const DARK = C(0x161616)
 const CHROME = C(0xb8b8b4)
 const solid = (seed = 0): [number, number, number, number] => [0, STYLE.solid, seed, 0]
 const I = new THREE.Matrix4()
 
 // The vehicles are built in Blender (scripts/blender/vehicles.py, public/models/vehicles.glb), each as two meshes
-// with vertex colours: <name>_paint and <name>_fixed. main.ts loads them before the city starts.
-export type VehicleParts = Record<string, { paint: THREE.BufferGeometry; fixed: THREE.BufferGeometry }>
-let loaded: VehicleParts = {}
-export function setVehicleParts(p: VehicleParts) {
-  loaded = p
+// with vertex colours: <name>_paint and <name>_fixed. Loaded once, before the world and the city are built.
+type VehicleParts = Record<string, { paint: THREE.BufferGeometry; fixed: THREE.BufferGeometry }>
+const loaded: VehicleParts = {}
+let loading: Promise<void> | null = null
+export function loadVehicles() {
+  return (loading ??= new GLTFLoader().loadAsync('/models/vehicles.glb').then((g) => {
+    g.scene.traverse((o) => {
+      const m = /^(\w+)_(paint|fixed)$/.exec(o.name)
+      if (m && o instanceof THREE.Mesh) (loaded[m[1]] ??= {} as VehicleParts[string])[m[2] as 'paint' | 'fixed'] = vehicleGeometry(o.geometry)
+    })
+  }))
 }
 
 // A Blender mesh in the world material's layout: RGB vertex colour and solid-prop attributes.
-export function vehicleGeometry(src: THREE.BufferGeometry) {
+function vehicleGeometry(src: THREE.BufferGeometry) {
   const g = src.clone()
   const n = g.getAttribute('position').count
   const c = g.getAttribute('color')
@@ -54,6 +62,11 @@ export function vehicleGeometry(src: THREE.BufferGeometry) {
 }
 
 const pair = (x: number, z: number, r: number, w: number): Wheel[] => [{ x, z, r, w }, { x, z: -z, r, w }]
+const WHEELS = {
+  car: [...pair(1.18, 0.68, 0.29, 0.2), ...pair(-1.2, 0.68, 0.29, 0.2)],
+  bus: [...pair(3.0, 1.05, 0.5, 0.3), ...pair(-2.55, 1.05, 0.5, 0.3)],
+}
+const BUS_COLORS = [0xb3202a, 0x1f4fa8, 0xd8641c, 0x7a1c2c].map(C)
 function model(name: string, length: number, width: number, top: number, wheels: Wheel[], colors: THREE.Color[]): VehicleModel {
   const b = loaded[name]
   return { name, paint: b.paint.clone(), fixed: b.fixed.clone(), length, width, top, wheels, colors }
@@ -72,11 +85,23 @@ export function wheelGeometry() {
 
 export function vehicleModels() {
   return [
-    model('car', 3.9, 1.6, 11, [...pair(1.18, 0.68, 0.29, 0.2), ...pair(-1.2, 0.68, 0.29, 0.2)], CAR_COLORS),
+    model('car', 3.9, 1.6, 11, WHEELS.car, CAR_COLORS),
     model('rickshaw', 2.65, 1.32, 9, [{ x: 1.05, z: 0, r: 0.21, w: 0.12 }, ...pair(-0.86, 0.6, 0.21, 0.13)], [0x2e7d32, 0x1b5e20, 0x1565c0, 0x7cb342, 0x2e7d32, 0x0d47a1].map(C)),
     model('pickup', 3.45, 1.45, 10, [...pair(1.12, 0.62, 0.28, 0.18), ...pair(-1.0, 0.62, 0.28, 0.18)], [0xf2f0ea, 0xf2f0ea, 0xd5d7d8, 0x31558a].map(C)),
-    model('bus', 9.6, 2.5, 8.5, [...pair(3.0, 1.05, 0.5, 0.3), ...pair(-2.55, 1.05, 0.5, 0.3)], [0xb3202a, 0x1f4fa8, 0xd8641c, 0x7a1c2c].map(C)),
+    model('bus', 9.6, 2.5, 8.5, WHEELS.bus, BUS_COLORS),
   ]
+}
+
+// A parked car or bus baked into world geometry (the roadblock jams), m placing its centre on the ground.
+const _wm = new THREE.Matrix4()
+let wheelGeo: THREE.BufferGeometry | null = null
+export function parkVehicle(geo: GeoBuilder, name: 'car' | 'bus', m: THREE.Matrix4, seed: number) {
+  const b = loaded[name], info = solid(seed)
+  const colors = name === 'car' ? CAR_COLORS : BUS_COLORS
+  geo.painted(b.paint, m, colors[Math.floor(seed * colors.length)], info)
+  geo.painted(b.fixed, m, WHITE, info)
+  wheelGeo ??= wheelGeometry()
+  for (const w of WHEELS[name]) geo.painted(wheelGeo, _wm.makeScale(w.r, w.r, w.w).setPosition(w.x, w.r, w.z).premultiply(m), WHITE, info)
 }
 
 // One vehicle as a plain group (story vehicles: Tariq's rickshaw, the Suzuki, the truck), paint baked in.

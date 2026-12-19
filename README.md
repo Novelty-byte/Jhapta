@@ -40,6 +40,7 @@ downloads, which are kept outside this repository in `../assets-raw/`:
 | `blender -b --factory-startup --python scripts/blender/empress.py` (Blender 4.5, a few minutes) | `../assets-raw/polyhaven` | `public/models/empress.glb`, `public/models/empress_light.png` |
 | `blender -b --factory-startup --python scripts/blender/vehicles.py` (Blender 4.5, seconds) | nothing | `public/models/vehicles.glb` (bus, car, rickshaw, pickup, goods truck) |
 | `blender -b --factory-startup --python scripts/blender/kit.py` (Blender 4.5, seconds) | nothing | `public/models/kit.glb` (AC units, roof water tanks, chhatris) |
+| `ffmpeg -i <ID>.mp3 -af "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.25,areverse,loudnorm=I=-16:TP=-1.5:LRA=11" -ac 1 -b:a 64k public/voice/<ID>.mp3` | `../assets-raw/voice` (the recorded story lines, named by line ID) | `public/voice/*.mp3` (trimmed, same loudness, mono 64 kbps) |
 
 The map script drops every name from the OpenStreetMap data.
 

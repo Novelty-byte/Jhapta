@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { MapControls } from 'three/addons/controls/MapControls.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import './style.css'
 import { AFTERNOON, NIGHT, applyAtmosphere, createSky, patchFog, setAtmosphere } from './world/atmosphere'
 import { createSkyline } from './world/skyline'
@@ -33,7 +32,8 @@ import { loadSave, writeSave, type Settings } from './missions/save'
 import { setVolume } from './audio/audio'
 import { buildRoads } from './city/roads'
 import { Traffic, type Source } from './city/traffic'
-import { setVehicleParts, vehicleGeometry, type VehicleParts } from './city/vehicles'
+import { loadVehicles } from './city/vehicles'
+import { loadVoices } from './audio/voice'
 import { People } from './city/people'
 import { Snatch } from './city/snatch'
 import { StreetSounds } from './city/sounds'
@@ -97,16 +97,9 @@ try {
     createSaddar(renderer, atmo, WORLD_OPTS),
     loadCharacter('/characters/shani.glb'),
     Promise.all([1, 2, 3, 4, 5].map((i) => loadCharacter(`/characters/crowd${i}.glb`))),
-    new GLTFLoader().loadAsync('/models/vehicles.glb').then((g) => {
-      // the traffic and story vehicles (scripts/blender/vehicles.py): <name>_paint and <name>_fixed
-      const parts: VehicleParts = {}
-      g.scene.traverse((o) => {
-        const m = /^(\w+)_(paint|fixed)$/.exec(o.name)
-        if (m && o instanceof THREE.Mesh) (parts[m[1]] ??= {} as VehicleParts[string])[m[2] as 'paint' | 'fixed'] = vehicleGeometry(o.geometry)
-      })
-      setVehicleParts(parts)
-    }),
+    loadVehicles(),
     engine.load(),
+    loadVoices(),
   ])
 } catch (err) {
   loadFailed(err)
