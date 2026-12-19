@@ -33,7 +33,7 @@ import { setVolume } from './audio/audio'
 import { buildRoads } from './city/roads'
 import { Traffic, type Source } from './city/traffic'
 import { loadVehicles } from './city/vehicles'
-import { loadVoices } from './audio/voice'
+import { loadVoices, shout, speak } from './audio/voice'
 import { People } from './city/people'
 import { Snatch } from './city/snatch'
 import { StreetSounds } from './city/sounds'
@@ -338,7 +338,12 @@ if (view === 'top' || view === 'street') {
   let knock = 0 // between bumps into traffic or people
   let chasing = false
   traffic.onHorn = (x, z, bus) => street.horn(x, z, bus)
-  people.onCall = (p, line) => bubble.say(line, p.avatar.root)
+  // street voices get quieter with distance from Shani
+  const near = (p: { x: number; z: number }, full: number) => 1.15 * Math.min(1, full / Math.max(1, Math.hypot(p.x - player.x, p.z - player.z)))
+  people.onCall = (p, line) => {
+    const v = speak(line[0], false, near(p, 3))
+    bubble.say(line, p.avatar.root, v ? Math.max(2800, v.duration * 1000 + 300) : 2800) // up while the call lasts
+  }
   people.onHit = () => {
     if (knock > 0) return
     knock = 1.5
@@ -353,7 +358,8 @@ if (view === 'top' || view === 'street') {
     slow = 0.3
     cam.shake = 0.6
     whoosh()
-    bubble.say(['Chor! Chor! Mera phone!', 'Thief! My phone!'], v.avatar.root, 3500)
+    const s = shout(v.female, Math.max(0.4, near(v, 10)))
+    bubble.say(['Chor! Chor! Mera phone!', 'Thief! My phone!'], v.avatar.root, s ? Math.max(3500, s.duration * 1000 + 300) : 3500)
     hud.objective(['Chor ka peecha karo! Bike se 3 takkar maaro', 'Chase the thief! Bump his bike 3 times'])
     chasing = true
   }

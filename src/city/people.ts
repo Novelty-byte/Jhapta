@@ -13,6 +13,7 @@ import { nightCharacter } from '../world/material'
 
 const WALKERS = 16
 const VENDORS = 5
+const WOMAN = 4 // crowd5 is the only woman; vendors are men (the recorded stall calls are men's voices)
 const NEAR = 80 // walkers live within this of the player
 const FAR = 110
 const SEE = 95 // drawn up to here
@@ -47,6 +48,7 @@ export class Person {
   seen = false
   lookYaw = 0 // the head's turn towards Shani (radians, to the left positive)
   private clip = ''
+  female = false
   constructor(asset: CharacterAsset) {
     this.avatar = new Avatar(asset, 1.6 + Math.random() * 0.18)
     this.avatar.root.visible = false
@@ -114,7 +116,10 @@ export class People {
       })
     }
     for (let i = 0; i < WALKERS + VENDORS; i++) {
-      const p = new Person(assets[(i * 3) % assets.length])
+      let k = (i * 3) % assets.length
+      if (i >= WALKERS && k === WOMAN) k = (k + 1) % assets.length
+      const p = new Person(assets[k])
+      p.female = k === WOMAN
       this.list.push(p)
       this.group.add(p.avatar.root)
     }

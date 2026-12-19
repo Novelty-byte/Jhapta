@@ -23,13 +23,24 @@ const IDS: Record<string, string> = {
   'Seth Ghaffar, chori ke phones aur logon ke paise: har cheez ka hisaab hoga.': 'S6-1',
   'Mera phone! Beta... yeh sab tumne kiya?': 'S6-2',
   'Qarz khatam, Ammi. Ab sirf apna kaam.': 'S6-3',
+  // street vendors (free roam, speech bubbles)
+  'Kele le lo, taaza kele!': 'V-FRUIT-1',
+  'Amrood, kinnu, sasta laga diya!': 'V-FRUIT-2',
+  'Garam garam bhutta!': 'V-CORN-1',
+  'Bhutta, nimbu masala wala!': 'V-CORN-2',
+  'Chai pee lo, thakan utaro!': 'V-CHAI-1',
+  'Doodh patti, garam garam!': 'V-CHAI-2',
+  'Cover, charger, sab milega!': 'V-PHONE-1',
+  'Screen guard lagwa lo!': 'V-PHONE-2',
 }
+// the snatch victim's shout, a man's or a woman's take of the same line
+const SHOUTS = ['SN-M', 'SN-F']
 
 const buffers = new Map<string, AudioBuffer>()
 
-// Fetches every recording in the background (small: about 650 KB) and decodes them once sound is allowed.
+// Fetches every recording in the background (small: about 900 KB) and decodes them once sound is allowed.
 export function loadVoices() {
-  for (const id of Object.values(IDS)) {
+  for (const id of [...Object.values(IDS), ...SHOUTS]) {
     const f = fetch(`/voice/${id}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
     audio.ready((c) => void f.then((b) => b && c.decodeAudioData(b)).then((buf) => buf && buffers.set(id, buf)).catch(() => {}))
   }
@@ -52,16 +63,24 @@ function crunch() {
   return curve
 }
 
-// Plays the recording for a caption, if there is one and it has loaded.
-export function speak(text: string, phone: boolean): Voice | null {
+// Plays the recording for a caption, if there is one and it has loaded; gain is lower for someone further off.
+export function speak(text: string, phone: boolean, gain = 1.15): Voice | null {
+  return play(IDS[text], phone, gain)
+}
+
+// The snatch victim's shout: "Chor! Chor! Mera phone!"
+export function shout(female: boolean, gain: number) {
+  return play(SHOUTS[female ? 1 : 0], false, gain)
+}
+
+function play(id: string | undefined, phone: boolean, gain: number): Voice | null {
   const c = audio.ctx
-  const id = IDS[text]
   const buf = id ? buffers.get(id) : undefined
   if (!c || !buf || !audio.sfx) return null
   const src = c.createBufferSource()
   src.buffer = buf
   const out = c.createGain()
-  out.gain.value = 1.15
+  out.gain.value = gain
   if (phone) {
     // a phone line: roughly 300-3400 Hz and a little distortion
     const hp = c.createBiquadFilter()
