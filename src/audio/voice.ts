@@ -10,16 +10,24 @@ const IDS: Record<string, string> = {
   'Ruko! Side pe lagao, bag kholo!': 'M2-1',
   'Naka lag gaya? Koi baat nahi. Maal wapas godown le aao.': 'M2-2',
   'Tum kaam ke aadmi ho.': 'S2-1',
+  'Qarz kitna baaqi hai, Seth?': 'S2-2',
+  'Abhi bohat, beta. Abhi bohat.': 'S2-3',
+  'Yeh phones khol do, beta. Aaj raat tak.': 'S3-1',
   'Beta, bank se message aaya hai... saare paise nikal gaye.': 'S3-2',
+  'Seth ne Ammi ko bhi nahi chhoda.': 'S4-1',
+  'Bas. Yeh khel ab main khatam karunga.': 'S4-2',
+  'Inspector Rukhsana? Mere paas Seth ke khilaaf saboot hai.': 'S4-3',
   'Shabash. Seth ko shaq nahi hona chahiye. Uska kaam karte raho.': 'M5-1',
   'Truck nikal gaya? Theek. Docks pe milte hain.': 'S5-1',
+  'Oye! Tu?! Ruk ja!': 'M6-1',
   'Seth Ghaffar, chori ke phones aur logon ke paise: har cheez ka hisaab hoga.': 'S6-1',
   'Mera phone! Beta... yeh sab tumne kiya?': 'S6-2',
+  'Qarz khatam, Ammi. Ab sirf apna kaam.': 'S6-3',
 }
 
 const buffers = new Map<string, AudioBuffer>()
 
-// Fetches every recording in the background (small: about 400 KB) and decodes them once sound is allowed.
+// Fetches every recording in the background (small: about 650 KB) and decodes them once sound is allowed.
 export function loadVoices() {
   for (const id of Object.values(IDS)) {
     const f = fetch(`/voice/${id}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
