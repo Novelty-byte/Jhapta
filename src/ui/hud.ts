@@ -11,6 +11,8 @@ export class Hud {
   private bannerTimer = 0
   private lastHeat = -1
   private walletEl: HTMLElement
+  private watchEl: HTMLElement
+  private lastWatch = -1
   menu: HTMLButtonElement
 
   constructor() {
@@ -21,13 +23,25 @@ export class Hud {
       <p class="objective" hidden></p>
       <p class="wallet" hidden></p>
       <div class="heat" hidden>${SIREN.repeat(3)}</div>
-      <div class="banner" hidden></div>`
+      <div class="banner" hidden></div>
+      <div class="watch" hidden><div class="edge"></div><p><span class="calm">Kisi ko shak hua!<small>Someone is getting suspicious</small></span><span class="hot">Guard dekh raha hai!<small>A guard can see you</small></span><b><i></i></b></p></div>`
     document.body.append(root)
     this.obj = root.querySelector('.objective')!
     this.heatEl = root.querySelector('.heat')!
     this.banner = root.querySelector('.banner')!
     this.menu = root.querySelector('.menu-btn')!
     this.walletEl = root.querySelector('.wallet')!
+    this.watchEl = root.querySelector('.watch')!
+  }
+
+  // How close the nearest guard is to spotting you, 0..1: a filling bar and a red edge round the screen.
+  watch(level: number) {
+    const q = Math.round(Math.min(1, level) * 40) / 40
+    if (q === this.lastWatch) return
+    this.lastWatch = q
+    this.watchEl.hidden = q <= 0
+    this.watchEl.style.setProperty('--w', String(q))
+    this.watchEl.classList.toggle('high', q >= 0.5)
   }
 
   // Money and Izzat (shown once there is any).

@@ -312,10 +312,10 @@ export function portraitTexture(shani: CharacterAsset, ammi: CharacterAsset) {
     g.fillRect(0, 0, 64, 256)
   })
   const a = new Avatar(shani, 1.74), b = new Avatar(ammi, 1.6)
-  a.root.position.set(-0.2, 0, 0)
-  b.root.position.set(0.2, 0, 0.05)
+  a.root.position.set(-0.15, 0, 0)
+  b.root.position.set(0.14, 0, 0.07)
   a.root.rotation.y = 0.25
-  b.root.rotation.y = -0.2
+  b.root.rotation.y = -0.25
   a.expression('smile')
   b.expression('smile')
   s.add(a.root, b.root, new THREE.HemisphereLight(0xfff1dc, 0x6b5a48, 2.2))
@@ -325,8 +325,8 @@ export function portraitTexture(shani: CharacterAsset, ammi: CharacterAsset) {
   a.update(0.5)
   b.update(0.5)
   const cam = new THREE.PerspectiveCamera(32, 0.5, 0.1, 20)
-  cam.position.set(0, 1.45, 1.55)
-  cam.lookAt(0, 1.42, 0)
+  cam.position.set(0, 1.47, 1.7)
+  cam.lookAt(0, 1.44, 0)
   // the time and date over the photo
   const clock = tex(256, 512, (g) => {
     g.fillStyle = 'rgba(255,255,255,0.95)'

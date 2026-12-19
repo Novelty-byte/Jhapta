@@ -62,15 +62,19 @@ CHARACTERS = {
         recolor={'male_casualsuit06': (0.6, 0.7, 0.72)},  # white T-shirt dyed hospital-gown blue-green
         skin_size=1024,
     ),
-    'ammi': dict(  # Shani's mother, about 48: shalwar kameez and a dupatta (scenes 3 and 6)
+    'ammi': dict(  # Shani's mother, about 48: a printed lawn shalwar kameez, a dupatta over her head (scenes 3 and 6)
         phenotype=dict(gender=0.0, age=0.72, muscle=0.35, weight=0.62, proportions=0.5, height=0.42, cupsize=0.55, firmness=0.45,
                        race=dict(caucasian=0.75, african=0.15, asian=0.10)),
         skin='middleage_caucasian_female.mhmat', skin_tint=(0.78, 0.65, 0.56),
         eyes='high-poly.mhclo', eye_texture='brown_eye.png',
         eyebrows='eyebrow010.mhclo', eyelashes='eyelashes02.mhclo', hair='ponytail01.mhclo', hair_tint=(0.3, 0.28, 0.27),
         teeth='teeth_base.mhclo', tongue='tongue01.mhclo',
-        clothes=['female_casualsuit02.mhclo', 'shoes05.mhclo'],
-        recolor={'female_casualsuit02': (0.42, 0.52, 0.48)}, kameez=(0.42, 0.52, 0.48), long=True, dupatta=(0.86, 0.8, 0.68),
+        # the long-sleeved blouse is the top of the kameez (in printed lawn), the long kameez tube its skirt; the jeans of
+        # the other suit, cut off at the waist, are the shalwar showing below it
+        clothes=['female_elegantsuit01.mhclo', 'female_casualsuit01.mhclo', 'shoes04.mhclo'],
+        cut={'female_casualsuit01': 'spine_01'}, flare=0.005, waist_gap=0.009,
+        lawn={'female_elegantsuit01': ((0.4, 0.13, 0.19), (0.94, 0.87, 0.72))}, plain={'female_casualsuit01': (0.86, 0.82, 0.74)},
+        kameez=(0.4, 0.13, 0.19), long=True, head_dupatta=((0.93, 0.89, 0.8), (0.4, 0.13, 0.19)),
         skin_size=1024,
     ),
     'rukhsana': dict(  # Inspector Rukhsana, about 35: a plain khaki uniform (fictional, no real force's insignia)
@@ -191,9 +195,10 @@ def bake_body_shape(mesh_obj):
     mesh_obj.data.update()
 
 
-def delete_masked(ob):
+def delete_masked(ob, cuts=None):
     """Apply the clothes' mask modifiers (they hide the skin under the shirt and shoes) by deleting those
-    vertices: unlike applying the modifiers, this keeps the shape keys."""
+    vertices: unlike applying the modifiers, this keeps the shape keys. cuts: {asset: height} for garments cut off
+    above a height, whose masks only take the skin below it."""
     for mod in list(ob.modifiers):
         if mod.type != 'MASK' or mod.vertex_group == 'body':
             continue
@@ -201,6 +206,9 @@ def delete_masked(ob):
         if vg is not None:
             inside = {v.index for v in ob.data.vertices if any(g.group == vg.index and g.weight > 0 for g in v.groups)}
             kill = inside if mod.invert_vertex_group else set(range(len(ob.data.vertices))) - inside
+            top = (cuts or {}).get(mod.vertex_group.split('.')[-1].lower())
+            if top is not None:
+                kill = {i for i in kill if (ob.matrix_world @ ob.data.vertices[i].co).z < top}
             bm = bmesh.new()
             bm.from_mesh(ob.data)
             bm.verts.ensure_lookup_table()
@@ -307,8 +315,13 @@ def make_materials(name, spec, rig):
         else:
             asset = ob.name.split('.')[-1].lower()
             recolor = spec.get('recolor', {}).get(asset)
-            m = game_material(f'{name}_{asset}', save_image(color, f'{name}_{asset}', 1024, recolor=recolor),
-                              save_image(normal, f'{name}_{asset}_n', 1024) if normal else None, 0.85)
+            if asset in spec.get('lawn', {}):  # printed cloth in place of the asset's own (and its buttons and seams)
+                m = game_material(f'{name}_{asset}', pixels_image(f'{name}_{asset}', lawn(*spec['lawn'][asset])), None, 0.85)
+            elif asset in spec.get('plain', {}):
+                m = game_material(f'{name}_{asset}', pixels_image(f'{name}_{asset}', fabric(spec['plain'][asset], 256)), None, 0.85)
+            else:
+                m = game_material(f'{name}_{asset}', save_image(color, f'{name}_{asset}', 1024, recolor=recolor),
+                                  save_image(normal, f'{name}_{asset}_n', 1024) if normal else None, 0.85)
         ob.data.materials.clear()
         ob.data.materials.append(m)
 
@@ -335,6 +348,286 @@ def fabric(color, size=128):
     return px
 
 
+def lawn(ground, motif, size=512, cells=20):
+    """Printed lawn: rows of small five-petal flowers (staggered) with a dot between them, on a ground colour; tiles."""
+    y, x = (np.mgrid[0:size, 0:size] + 0.5) / size * cells
+    fx = (x + 0.5 * (np.floor(y) % 2)) % 1.0 - 0.5
+    fy = y % 1.0 - 0.5
+    r, th = np.hypot(fx, fy), np.arctan2(fy, fx)
+    aa = cells / size * 1.2  # about a pixel, in cells
+    flower = np.clip((0.27 * (0.5 + 0.5 * np.cos(5 * th)) + 0.04 - r) / aa + 0.5, 0, 1)
+    eye = np.clip((0.055 - r) / aa + 0.5, 0, 1)
+    dot = np.clip((0.045 - np.hypot(0.5 - np.abs(fx), 0.5 - np.abs(fy))) / aa + 0.5, 0, 1)
+    g, m = np.array(ground, dtype=np.float32), np.array(motif, dtype=np.float32)
+    col = g + (m - g) * flower[..., None]
+    col = col + (np.array((0.8, 0.6, 0.28), dtype=np.float32) - col) * eye[..., None]  # a gold eye to each flower
+    col = col + (m - col) * (0.8 * dot)[..., None]
+    rng = np.random.default_rng(5)
+    weave = 0.03 * np.sin(x * size / cells * 2.1) * np.sin(y * size / cells * 2.3) + rng.normal(0, 0.018, (size, size))
+    px = np.ones((size, size, 4), dtype=np.float32)
+    px[..., :3] = np.clip(col * (1 + weave)[..., None], 0, 1)
+    return px
+
+
+def dupatta_cloth(cloth, border, size=256):
+    """The dupatta's cloth, u measured from its edge (u = 1 half a metre in): a border band, a gold line, plain chiffon."""
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    col = np.empty((size, size, 3), dtype=np.float32)
+    col[:] = cloth
+    col[u < 0.085] = border
+    col[(u > 0.105) & (u < 0.12)] = (0.82, 0.64, 0.3)
+    rng = np.random.default_rng(11)
+    weave = 0.03 * np.sin(u * size * 2.1) * np.sin(v * size * 2.3) + rng.normal(0, 0.015, (size, size))
+    px = np.ones((size, size, 4), dtype=np.float32)
+    px[..., :3] = np.clip(col * (1 + weave)[..., None], 0, 1)
+    return px
+
+
+def pixels_image(name, px):
+    """Saves generated pixels as a PNG in the build folder and loads it (so the exporter embeds it)."""
+    n = px.shape[0]
+    im = bpy.data.images.new(name, n, n, alpha=True)
+    im.pixels = px.ravel().tolist()
+    path = os.path.join(BUILD, f'{name}.png')
+    im.filepath_raw = path
+    im.file_format = 'PNG'
+    im.save()
+    return bpy.data.images.load(path, check_existing=False)
+
+
+ARM = ('upperarm', 'lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky')
+
+
+def smooth01(e0, e1, x):
+    t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def head_dupatta(name, spec, rig):
+    """A dupatta worn over the head: it covers the hair, frames the face, lies over the shoulders, falls to the shoulder
+    blades at the back and down the chest in front. Each column of the cloth hangs straight down from the widest point
+    above it, as cloth does: it follows the head and hair (rays from the head's centre), then bridges the neck down
+    to the shoulders and chest (rays across, at each height)."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils.kdtree import KDTree
+    cloth, border = spec['head_dupatta']
+    bones = rig.data.bones
+    head = lambda b: rig.matrix_world @ bones[b].head_local
+    meshes = [o for o in rig.children if o.type == 'MESH']
+    body = next(o for o in meshes if kind_of(o) == 'body')
+    hair = next(o for o in meshes if kind_of(o) == 'hair')
+    top = next(o for o in meshes if spec['clothes'][0].split('.')[0] in o.name)
+    z_sh = head('upperarm_l').z + 0.03
+
+    def arm_weights(ob):
+        names = {g.index: g.name for g in ob.vertex_groups}
+        w = np.zeros(len(ob.data.vertices))
+        for v in ob.data.vertices:
+            for g in v.groups:
+                if names.get(g.group, '').startswith(ARM):
+                    w[v.index] += g.weight
+        return w
+
+    # the hair hanging below the back of the head is under the cloth: cut it off, so the cloth falls from the head
+    zt = head('head').z + 0.03
+    hb = bmesh.new()
+    hb.from_mesh(hair.data)
+    bmesh.ops.delete(hb, geom=[v for v in hb.verts if (hair.matrix_world @ v.co).z < zt and (hair.matrix_world @ v.co).y > head('head').y], context='VERTS')
+    hb.to_mesh(hair.data)
+    hb.free()
+    # what the cloth rests on: head, hair, shoulders and chest (the arms below the shoulder left out)
+    verts, polys = [], []
+    for ob in (body, hair, top):
+        co = [ob.matrix_world @ v.co for v in ob.data.vertices]
+        arm = arm_weights(ob)
+        base = len(verts)
+        verts += co
+        for p in ob.data.polygons:
+            if not any(arm[i] > 0.5 and co[i].z < z_sh - 0.07 for i in p.vertices):
+                polys.append([base + i for i in p.vertices])
+    bvh = BVHTree.FromPolygons(verts, polys)
+    hv = np.array([tuple(ob.matrix_world @ v.co) for ob in (hair, body) for v in ob.data.vertices])
+    crown = float(hv[:, 2].max())
+    z_head = head('head').z
+    face = hv[hv[:, 2] > z_head + 0.04]
+    yc = float(face[:, 1].min() + face[:, 1].max()) / 2
+    zc = crown - 0.125
+    C = Vector((0.0, yc, zc))
+
+    I, J = 38, 56
+    S_C, S_EDGE = 0.4, 0.17  # rows above S_C cover the dome of the head; the face opening starts at S_EDGE
+    a_face, a_chest = math.radians(72), math.radians(40)
+    z_chin = zc - 0.12
+
+    def a_open(s, z):
+        if s < S_EDGE:
+            return 0.0
+        if z > z_chin:
+            return a_face * math.sqrt(min(1.0, (s - S_EDGE) / (S_C + 0.05 - S_EDGE)))
+        return a_face + (a_chest - a_face) * min(1.0, (z_chin - z) / (z_chin - z_sh + 0.03))
+
+    def z_hem(a):
+        c = math.cos(a)
+        return z_sh - 0.05 - 0.36 * smooth01(0.15, 0.8, c) - 0.27 * smooth01(0.1, 0.9, -c) + 0.008 * math.sin(7 * a)
+
+    def ray(o, d):
+        hit = bvh.ray_cast(o + d * 1.0, -d, 1.0)
+        return hit[0]
+
+    # each point's ray: from the head's centre on the dome, across from the axis below it
+    dirs, origins, R = {}, {}, np.zeros((I + 1, J + 1))
+    for j in range(J + 1):
+        u = j / J
+        zh = z_hem(a_chest + u * (2 * math.pi - 2 * a_chest))
+        for i in range(I + 1):
+            s = i / I
+            if s < S_C:
+                b = (s / S_C) * math.pi / 2
+                a = a_open(s, zc + 0.1 * math.cos(b))
+                a = a + u * (2 * math.pi - 2 * a)
+                d, o = Vector((math.sin(a) * math.sin(b), -math.cos(a) * math.sin(b), math.cos(b))), C
+            else:
+                z = zc - (s - S_C) / (1 - S_C) * (zc - zh)
+                a = a_open(s, z)
+                a = a + u * (2 * math.pi - 2 * a)
+                d, o = Vector((math.sin(a), -math.cos(a), 0.0)), Vector((0.0, yc, z))
+            hit = ray(o, d)
+            R[i, j] = (hit - o).length if hit else 0.0
+            dirs[i, j], origins[i, j] = (d, a), o
+    # stray hair cards and gaps between them: the largest radius round each point, then softened
+    P = np.pad(R, 1, mode='edge')
+    M = np.max([P[1 + di:I + 2 + di, 1 + dj:J + 2 + dj] for di in (-1, 0, 1) for dj in (-1, 0, 1)], axis=0)
+    P = np.pad(M, 1, mode='edge')
+    R = (4 * M + P[:-2, 1:-1] + P[2:, 1:-1] + P[1:-1, :-2] + P[1:-1, 2:]) / 8
+    pos = [[None] * (J + 1) for _ in range(I + 1)]
+    for j in range(J + 1):
+        rho_max = 0.0
+        for i in range(I + 1):
+            (d, a), o = dirs[i, j], origins[i, j]
+            if i / I < S_C:
+                p = o + d * (R[i, j] + 0.016)
+            else:
+                below = max(0.0, zc - 0.09 - o.z)
+                rho = max(R[i, j] + 0.016, rho_max) + 0.008 * min(1.0, below / 0.3) * math.sin(a * 9 + 1.3 * math.sin(a * 3))  # folds
+                p = o + d * rho
+            rho_max = max(rho_max, math.hypot(p.x, p.y - yc))
+            pos[i][j] = p
+
+    bm = bmesh.new()
+    grid = [[bm.verts.new(pos[i][j]) for j in range(J + 1)] for i in range(I + 1)]
+    for i in range(I):
+        for j in range(J):
+            bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)  # the pole, and the front seam above the face
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.faces.ensure_lookup_table()
+    f = max(bm.faces, key=lambda f: f.calc_center_median().z)
+    if f.normal.z < 0:  # the cap's normal points up: the outside
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    # u: how far each point is from the cloth's edge (for the border), over the mesh's edges
+    import heapq
+    dist = {v: (0.0 if v.is_boundary else math.inf) for v in bm.verts}
+    heap = [(0.0, i, v) for i, v in enumerate(bm.verts) if v.is_boundary]
+    heapq.heapify(heap)
+    seq = len(heap)
+    while heap:
+        dv, _, v = heapq.heappop(heap)
+        if dv > dist[v]:
+            continue
+        for e in v.link_edges:
+            w = e.other_vert(v)
+            nd = dv + e.calc_length()
+            if nd < dist[w]:
+                dist[w] = nd
+                seq += 1
+                heapq.heappush(heap, (nd, seq, w))
+    uvl = bm.loops.layers.uv.new('UVMap')
+    for fc in bm.faces:
+        for lp in fc.loops:
+            v = lp.vert
+            lp[uvl].uv = (min(0.99, dist[v] / 0.5), (v.co.x + v.co.z) * 2)
+    me = bpy.data.meshes.new(f'{name}_dupatta')
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = True
+    ob = bpy.data.objects.new(f'{name}_dupatta', me)
+    bpy.context.scene.collection.objects.link(ob)
+
+    # skinning: the weights of the nearest skin, kept to the head, neck, chest and collarbones
+    keep = {'head', 'neck_01', 'spine_03', 'spine_02', 'clavicle_l', 'clavicle_r'}
+    rename = {'upperarm_l': 'clavicle_l', 'upperarm_r': 'clavicle_r'}
+    names = {g.index: g.name for g in body.vertex_groups}
+    bco = [body.matrix_world @ v.co for v in body.data.vertices]
+    kd = KDTree(len(bco))
+    for k, c in enumerate(bco):
+        kd.insert(c, k)
+    kd.balance()
+    groups = {}
+    for v in me.vertices:
+        acc = {}
+        for c, k, dd in kd.find_n(v.co, 6):
+            for g in body.data.vertices[k].groups:
+                n = rename.get(names.get(g.group, ''), names.get(g.group, ''))
+                if n in keep:
+                    acc[n] = acc.get(n, 0.0) + g.weight / (dd + 0.01)
+        tot = sum(acc.values())
+        if tot <= 0:
+            acc, tot = {'spine_03': 1.0}, 1.0
+        for n, w in acc.items():
+            if w / tot < 0.02:
+                continue
+            if n not in groups:
+                groups[n] = ob.vertex_groups.new(name=n)
+            groups[n].add([v.index], w / tot, 'REPLACE')
+    ob.parent = rig
+    mod = ob.modifiers.new('armature', 'ARMATURE')
+    mod.object = rig
+    ob.data.materials.append(game_material(f'{name}_dupatta', pixels_image(f'{name}_dupatta', dupatta_cloth(cloth, border)), None, 0.9))
+    print('dupatta', len(me.vertices), 'verts', len(me.polygons), 'faces')
+    return ob
+
+
+def preview(name, rig, out, frame_action=None):
+    """Renders the character from the front, three-quarters and behind, head and shoulders and full length (to check)."""
+    scene = bpy.context.scene
+    scene.render.engine = 'CYCLES'  # on the CPU: EEVEE and Workbench draw nothing in background mode on this machine
+    scene.cycles.device = 'CPU'
+    scene.cycles.samples = 24
+    scene.cycles.use_denoising = False
+    scene.render.resolution_x, scene.render.resolution_y = 420, 560
+    scene.render.film_transparent = False
+    world = scene.world or bpy.data.worlds.new('w')
+    scene.world = world
+    world.use_nodes = True
+    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
+    bg.inputs['Color'].default_value = (0.32, 0.34, 0.36, 1)
+    bg.inputs['Strength'].default_value = 0.9
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+    sun.data.energy = 3.5
+    sun.rotation_euler = (math.radians(50), 0, math.radians(-30))
+    scene.collection.objects.link(sun)
+    if frame_action:
+        rig.animation_data_create()
+        rig.animation_data.action = bpy.data.actions[frame_action]
+        scene.frame_set(12)
+    zt = (rig.matrix_world @ rig.data.bones['head'].head_local).z
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    views = [('front', 0, 0.75, zt + 0.05, 30), ('quarter', 40, 0.85, zt + 0.02, 30), ('back', 180, 0.85, zt + 0.0, 30),
+             ('side', 90, 0.85, zt + 0.02, 30), ('full', 25, 3.2, zt * 0.55, 32)]
+    for tag, az, dist, z, lens_deg in views:
+        a = math.radians(az)
+        cam.location = (math.sin(a) * dist, -math.cos(a) * dist, z + 0.03)
+        look = Vector((0, 0, z)) - Vector(cam.location)
+        cam.rotation_euler = look.to_track_quat('-Z', 'Y').to_euler()
+        cam.data.angle = math.radians(lens_deg)
+        scene.render.filepath = os.path.join(out, f'{name}-{tag}.png')
+        bpy.ops.render.render(write_still=True)
+    print('preview written to', out)
+
+
 def ring_extent(verts, z, band=0.025):
     """Half-width, front and back of the clothes at height z (Blender: front is -Y)."""
     sel = verts[np.abs(verts[:, 2] - z) < band]
@@ -343,8 +636,9 @@ def ring_extent(verts, z, band=0.025):
     return float(np.abs(sel[:, 0]).max()), float(sel[:, 1].min()), float(sel[:, 1].max())
 
 
-def add_tube(rig, name, rings, weights, uv_tile, seg=20):
-    """A skinned tube: rings are (z, half_width, front_y, back_y); weights(x, z, half_width) -> {bone: weight}."""
+def add_tube(rig, name, rings, weights, uv_tile, seg=20, uv_scale=None):
+    """A skinned tube: rings are (z, half_width, front_y, back_y); weights(x, z, half_width) -> {bone: weight}.
+    uv_scale (metres per texture repeat) maps a printed cloth round it; otherwise every point takes uv_tile's centre."""
     me = bpy.data.meshes.new(name)
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
@@ -362,12 +656,16 @@ def add_tube(rig, name, rings, weights, uv_tile, seg=20):
         rows.append(row)
     bm.verts.ensure_lookup_table()
     u0, v0, sz = uv_tile
+    perim = [2 * math.pi * math.sqrt((hw * hw + ((by - fy) / 2) ** 2) / 2) for (z, hw, fy, by) in rings]
     for r in range(len(rows) - 1):
         for i in range(seg):
             j = (i + 1) % seg
             f = bm.faces.new((rows[r][i], rows[r][j], rows[r + 1][j], rows[r + 1][i]))
-            for lp in f.loops:
-                lp[uvl].uv = (u0 + sz * 0.5, v0 + sz * 0.5)
+            for lp, (rr, k) in zip(f.loops, ((r, i), (r, i + 1), (r + 1, i + 1), (r + 1, i))):
+                if uv_scale:
+                    lp[uvl].uv = (k / seg * (perim[r] + perim[r + 1]) / 2 / uv_scale, rings[rr][0] / uv_scale)
+                else:
+                    lp[uvl].uv = (u0 + sz * 0.5, v0 + sz * 0.5)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(me)
     bm.free()
@@ -388,7 +686,7 @@ def add_tube(rig, name, rings, weights, uv_tile, seg=20):
     return ob
 
 
-def crowd_garments(name, spec, rig, suit, tiles):
+def crowd_garments(name, spec, rig, suit, tiles, uv_scale=None):
     """The kameez (and dupatta), sized from the clothes around them."""
     bones = rig.data.bones
     head = lambda b: (rig.matrix_world @ bones[b].head_local)
@@ -405,9 +703,10 @@ def crowd_garments(name, spec, rig, suit, tiles):
         for k, z in enumerate(heights):
             e = ring_extent(verts, min(z, z_crotch + 0.02) if z < z_crotch else z) or prev
             hw, fy, by = e
-            hw, fy, by = hw + 0.018, fy - 0.018, by + 0.018
+            gap = spec.get('waist_gap', 0.018) if k == 0 else 0.018
+            hw, fy, by = hw + gap, fy - gap, by + gap
             if prev and z < z_crotch:  # an A-line below the hips: never narrower than above, a little flare
-                flare = 0.012 * k
+                flare = spec.get('flare', 0.012) * k
                 hw, fy, by = max(hw, prev[0]) + flare, min(fy, prev[1]) - flare * 0.6, max(by, prev[2]) + flare * 0.6
             rings.append((z, hw, fy, by))
             prev = (hw, fy, by)
@@ -418,7 +717,7 @@ def crowd_garments(name, spec, rig, suit, tiles):
             u = min(1.0, (z_crotch - z) / max(1e-3, z_crotch - z_hem)) * 0.8
             s = max(-1.0, min(1.0, x / hw)) * left
             return {'pelvis': 1 - u, 'thigh_l': u * (0.5 + 0.5 * s), 'thigh_r': u * (0.5 - 0.5 * s)}
-        out.append(add_tube(rig, f'{name}_kameez', rings, w, tiles['kameez']))
+        out.append(add_tube(rig, f'{name}_kameez', rings, w, tiles['kameez'], uv_scale=uv_scale))
     if spec.get('dupatta'):
         z_sh = head('upperarm_l').z + 0.03
         z_neck = head('neck_01').z
@@ -436,16 +735,13 @@ def hero_garments(name, spec, rig):
     """The kameez and dupatta on a full-detail character: each its own cloth material."""
     if not (spec.get('kameez') or spec.get('dupatta')):
         return
-    suit = next(o for o in rig.children if o.type == 'MESH' and kind_of(o) == 'clothes' and 'shoe' not in o.name.lower())
-    for ob in crowd_garments(name, spec, rig, suit, {'kameez': (0.0, 0.0, 1.0), 'dupatta': (0.0, 0.0, 1.0)}):
+    first = spec['clothes'][0].split('.')[0]
+    suit = next(o for o in rig.children if o.type == 'MESH' and first in o.name)
+    printed = next(iter(spec.get('lawn', {}).values()), None)  # a kameez in the same print as its top
+    for ob in crowd_garments(name, spec, rig, suit, {'kameez': (0.0, 0.0, 1.0), 'dupatta': (0.0, 0.0, 1.0)}, uv_scale=0.9 if printed else None):
         key = ob.name.split('_')[-1]
-        im = bpy.data.images.new(f'{name}_{key}', 128, 128, alpha=True)
-        im.pixels = fabric(spec[key]).ravel().tolist()
-        path = os.path.join(BUILD, f'{name}_{key}.png')
-        im.filepath_raw = path
-        im.file_format = 'PNG'
-        im.save()
-        ob.data.materials.append(game_material(f'{name}_{key}', bpy.data.images.load(path, check_existing=False), None, 0.85))
+        px = lawn(*printed) if key == 'kameez' and printed else fabric(spec[key])
+        ob.data.materials.append(game_material(f'{name}_{key}', pixels_image(f'{name}_{key}', px), None, 0.85))
 
 
 def build_atlas(name, spec, rig, size=1024):
@@ -587,7 +883,7 @@ def main(name):
     bake_body_shape(body)
     if not spec.get('crowd'):
         FaceService.interpolate_targets(body)
-    delete_masked(body)
+    delete_masked(body, {a: (rig.matrix_world @ rig.data.bones[b].head_local).z for a, b in spec.get('cut', {}).items()})
     ExportService.bake_modifiers_remove_helpers(body, bake_masks=False, bake_subdiv=False, remove_helpers=True, also_proxy=False)
     for ob in rig.children:
         if ob.type == 'MESH' and kind_of(ob) in ('hair', 'clothes') and ob.data.shape_keys:
@@ -595,10 +891,25 @@ def main(name):
         for m in list(ob.modifiers):
             if m.type != 'ARMATURE':
                 ob.modifiers.remove(m)
+    for ob in [o for o in rig.children if o.type == 'MESH']:
+        bone = spec.get('cut', {}).get(ob.name.split('.')[-1].lower())
+        if bone:  # keep only what is below that bone (the rest is under other clothes)
+            zc = (rig.matrix_world @ rig.data.bones[bone].head_local).z
+            bm = bmesh.new()
+            bm.from_mesh(ob.data)
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if (ob.matrix_world @ v.co).z > zc], context='VERTS')
+            bm.to_mesh(ob.data)
+            bm.free()
+    os.makedirs(BUILD, exist_ok=True)
     make_materials(name, spec, rig)
     if not spec.get('crowd'):
-        os.makedirs(BUILD, exist_ok=True)
         hero_garments(name, spec, rig)
+        if spec.get('head_dupatta'):
+            head_dupatta(name, spec, rig)
+    if os.environ.get('PREVIEW'):  # renders to check the clothes, without the animations or the export
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.environ['PREVIEW'], f'{name}.blend'))
+        preview(name, rig, os.environ['PREVIEW'])
+        return
     if spec.get('crowd'):
         for ob in [o for o in rig.children if o.type == 'MESH']:
             if ob.data.shape_keys:
@@ -633,8 +944,9 @@ def main(name):
     print('exported', path, os.path.getsize(path) // 1024, 'KB')
 
 
-argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-if argv == ['crowd']:
-    argv = list(CROWD)
-for n in argv or list(CHARACTERS):
-    main(n)
+if __name__ == '__main__':
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    if argv == ['crowd']:
+        argv = list(CROWD)
+    for n in argv or list(CHARACTERS):
+        main(n)

@@ -3,7 +3,7 @@ import { GeoBuilder, STYLE } from '../world/builder'
 import { LAYER } from '../world/textures'
 import { ROAD, WALK } from '../world/surface'
 import { Avatar, type CharacterAsset } from '../actors/character'
-import { hit, shutter, snap as sealSnap, sting } from '../audio/sfx'
+import { hit, shutter, snap as sealSnap, sting, watchTick } from '../audio/sfx'
 import { along, offsetLine, polyLength } from '../city/roads'
 import { truckModel, vehicleMesh, vehicleModels } from '../city/vehicles'
 import type { Line } from '../ui/captions'
@@ -138,9 +138,11 @@ function car(g: Game, model: 'rickshaw' | 'pickup' | 'truck', hex: number) {
   return holder
 }
 function guards(g: Game, s: Story, list: Guard[], steps: number[], msg: [string, string], onlyIf?: () => boolean) {
+  let tick = 0
   s.tick((dt) => {
     const p = g.player
     const seen = { x: p.x, z: p.z, running: p.speed > 3, riding: p.state !== 'walk' }
+    let most = 0
     for (const gd of list) {
       const spotted = gd.update(dt, seen, g.collision, g.surface)
       if (spotted && steps.includes(s.step)) {
@@ -150,6 +152,15 @@ function guards(g: Game, s: Story, list: Guard[], steps: number[], msg: [string,
           s.fail(msg)
         }
       }
+      most = Math.max(most, gd.alert)
+    }
+    // the warning on screen, and a tick that quickens as the nearest guard comes close to spotting you
+    if (!steps.includes(s.step)) most = 0
+    g.hud.watch(most)
+    tick -= dt
+    if (most > 0.12 && tick <= 0) {
+      watchTick(Math.min(1, most))
+      tick = 0.55 - 0.42 * Math.min(1, most)
     }
   })
 }
@@ -522,7 +533,7 @@ export const MISSIONS2: Mission[] = [
     setup(g, _step, s) {
       compound(g)
       const R = layout(g)
-      const list = [new Guard(g.crowd[1], R.guardA, g.props, 10, 0.6), new Guard(g.crowd[2], R.guardB, g.props, 8, 0.6)]
+      const list = [new Guard(g.crowd[1], R.guardA, g.props, 10, 0.6, true), new Guard(g.crowd[2], R.guardB, g.props, 8, 0.6, true)]
       guards(g, s, list, [1, 2, 3, 4], ['Dekh liya!', 'Spotted! Back to the checkpoint.'])
     },
   },
@@ -599,7 +610,7 @@ export const MISSIONS2: Mission[] = [
       const Y = yard!
       g.crew.riders = [g.assets.jaggu!]
       g.crew.paint = new THREE.Color(0xc62828)
-      const list = Y.guards.map((p, i) => new Guard(g.crowd[i % g.crowd.length], p, g.props, 10, 0.6))
+      const list = Y.guards.map((p, i) => new Guard(g.crowd[i % g.crowd.length], p, g.props, 10, 0.6, true))
       guards(g, s, list, [1, 2], ['Guard ne dekh liya!', 'A guard spotted you! Back to the checkpoint.'])
       gateLights(g, s, Y.places.police, 6)
       const jp = Y.places.jaggu

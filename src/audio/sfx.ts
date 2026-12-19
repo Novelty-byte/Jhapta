@@ -46,6 +46,13 @@ export function sting(kind: 'pickup' | 'pass' | 'fail' | 'alert' | 'message') {
   else [0, 5].forEach((s, i) => tone(c, t + i * 0.08, N(s + 19), 0.18, 0.12, 'sine'))
 }
 
+// A guard noticing you: a soft high tick, higher and louder as his alert rises (played faster and faster).
+export function watchTick(level: number) {
+  const c = audio.ctx
+  if (!c) return
+  tone(c, c.currentTime + 0.01, 660 + 520 * level, 0.09, 0.05 + 0.1 * level, 'sine')
+}
+
 // A wailing siren for a police bike; volume set each frame from its distance.
 export class Siren {
   private osc: OscillatorNode | null = null

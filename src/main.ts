@@ -209,10 +209,6 @@ if (view === 'top' || view === 'street') {
     return (loading[n] ??= loadCharacter(urls[n]).then(
       (a) => {
         assets[n] = a
-        // Ammi's dupatta tube reads as a poncho from most angles: she wears the kameez alone
-        if (n === 'ammi') a.scene.traverse((o) => {
-          if (o.name.includes('dupatta')) o.visible = false
-        })
         if (n === 'police') police.asset = a
       },
       (err) => {

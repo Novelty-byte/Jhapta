@@ -236,6 +236,7 @@ export class Story {
     g.bike.setVan(null)
     g.marker.hide()
     g.hud.objective(null)
+    g.hud.watch(0)
     g.props.clear()
     for (const c of [...g.bike.lean.children]) if (c.userData.prop) c.removeFromParent() // the bag on the carrier
     this.ticks = []
