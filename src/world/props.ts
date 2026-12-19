@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { GeoBuilder, STYLE } from './builder'
+import { GeoBuilder, STYLE, roundedExtrude } from './builder'
 import { LAYER } from './textures'
 
 // Vehicles and street props built in code at real sizes. Each takes a base matrix (local x = length or
@@ -30,18 +30,12 @@ export function at(base: THREE.Matrix4, x: number, y: number, z: number, rx = 0,
   return _w.multiplyMatrices(base, _l)
 }
 
-function extruded(points: [number, number][], depth: number) {
-  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)))
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })
-  g.translate(0, 0, -depth / 2)
-  return g
-}
-
 let carParts: { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; hub: THREE.BufferGeometry } | null = null
 export function parts() {
   if (carParts) return carParts
-  const body = extruded([[-1.85, 0.32], [1.85, 0.32], [1.88, 0.6], [1.8, 0.8], [0.8, 0.9], [0.3, 1.4], [-0.9, 1.42], [-1.45, 0.98], [-1.85, 0.92], [-1.9, 0.6]], 1.54)
-  const glass = extruded([[0.86, 0.89], [0.3, 1.43], [-0.92, 1.45], [-1.5, 0.96]], 1.57)
+  // side profiles extruded across the car, every edge rounded (so it reads as pressed steel, not a block)
+  const body = roundedExtrude([[-1.85, 0.32], [1.85, 0.32], [1.88, 0.6], [1.8, 0.8], [0.8, 0.9], [0.3, 1.4], [-0.9, 1.42], [-1.45, 0.98], [-1.85, 0.92], [-1.9, 0.6]], 1.54, 0.08)
+  const glass = roundedExtrude([[0.86, 0.89], [0.3, 1.43], [-0.92, 1.45], [-1.5, 0.96]], 1.57, 0.06)
   const wheel = new THREE.CylinderGeometry(0.29, 0.29, 0.2, 14).rotateX(Math.PI / 2)
   const hub = new THREE.CylinderGeometry(0.14, 0.14, 0.21, 8).rotateX(Math.PI / 2)
   carParts = { body, glass, wheel, hub }
@@ -55,6 +49,7 @@ export function car(geo: GeoBuilder, base: THREE.Matrix4, color: THREE.Color, se
   geo.geometry(p.body, at(base, 0, 0, 0), color, solid(seed))
   geo.geometry(p.glass, at(base, 0, 0, 0), GLASS, solid())
   geo.box(at(base, -0.3, 1.43, 0), 1.12, 0.04, 1.5, color, solid(seed))
+  carTrim(geo, base, color, seed)
   for (const x of [1.18, -1.2])
     for (const z of [0.68, -0.68]) {
       geo.geometry(p.wheel, at(base, x, 0.29, z), DARK, solid())
@@ -70,20 +65,48 @@ export function car(geo: GeoBuilder, base: THREE.Matrix4, color: THREE.Color, se
   geo.box(at(base, -1.97, 0.4, 0), 0.02, 0.12, 0.42, WHITE, solid())
 }
 
+// The saloon's pillars between the doors (body colour) and its door mirrors.
+export function carTrim(geo: GeoBuilder, base: THREE.Matrix4, color: THREE.Color | null, seed: number, fixed: GeoBuilder = geo) {
+  base = base.clone()
+  for (const z of [0.79, -0.79]) {
+    if (color) geo.box(at(base, -0.28, 0.9, z), 0.09, 0.54, 0.02, color, solid(seed))
+    fixed.box(at(base, 0.74, 0.93, z * 1.05), 0.07, 0.08, 0.1, DARK, solid())
+  }
+}
+
 const ART = [0xc62828, 0xf9a825, 0x2e7d32, 0x1565c0, 0xef6c00, 0x6a1b9a].map(C)
-// City bus with truck-art panels, 9.5 m long.
+let busBody: THREE.BufferGeometry | null = null
+const BUS_WHEEL = new THREE.CylinderGeometry(0.48, 0.48, 0.3, 14).rotateX(Math.PI / 2)
+const BUS_HUB = new THREE.CylinderGeometry(0.22, 0.22, 0.32, 10).rotateX(Math.PI / 2)
+// City bus with truck-art panels, 9.5 m long: a rounded body, a row of windows with pillars, two open doors on
+// the kerb side (local -z, traffic keeps left), lamps and a destination board.
 export function bus(geo: GeoBuilder, base: THREE.Matrix4, seed: number) {
   base = base.clone() // at() reuses one matrix
   const body = ART[Math.floor(seed * ART.length)]
-  geo.box(at(base, 0, 0.45, 0), 9.5, 2.9, 2.45, WHITE, solid(seed))
-  geo.box(at(base, 0.3, 1.55, 0), 8.6, 0.95, 2.48, GLASS, solid())
+  busBody ??= roundedExtrude([[-4.75, 0.45], [4.75, 0.45], [4.78, 1.2], [4.72, 3.2], [4.55, 3.35], [-4.6, 3.35], [-4.75, 3.2]], 2.45, 0.12)
+  geo.geometry(busBody, at(base, 0, 0, 0), WHITE, solid(seed))
+  const doors = [[3.25, 4.15], [-1.35, -0.45]]
+  for (const z of [1.235, -1.235])
+    for (let i = 0; i < 10; i++) {
+      const x0 = -4.3 + i * 0.82, x1 = x0 + 0.68
+      if (z < 0 && doors.some(([a, b]) => x1 > a && x0 < b)) continue
+      geo.box(at(base, (x0 + x1) / 2, 1.55, z), x1 - x0, 0.95, 0.02, GLASS, solid())
+    }
+  for (const [a, b] of doors) geo.box(at(base, (a + b) / 2, 0.5, -1.235), b - a, 2.2, 0.03, DARK, solid())
   geo.box(at(base, 4.76, 1.3, 0), 0.04, 1.6, 2.2, GLASS, solid())
+  geo.box(at(base, 4.73, 2.95, 0), 0.04, 0.24, 1.6, DARK, solid()) // destination board
   for (let i = 0; i < 14; i++) geo.box(at(base, -4.5 + i * 0.68, 0.55, 0), 0.6, 0.9, 2.47, ART[(i + Math.floor(seed * 6)) % ART.length], solid())
-  geo.box(at(base, 0, 3.3, 0), 9.4, 0.12, 2.3, body, solid())
+  geo.box(at(base, 0, 3.33, 0), 9.0, 0.06, 2.1, body, solid())
   geo.box(at(base, 4.77, 0.5, 0), 0.04, 0.7, 2.3, body, solid())
-  const w = new THREE.CylinderGeometry(0.48, 0.48, 0.3, 14).rotateX(Math.PI / 2)
+  for (const z of [0.85, -0.85]) {
+    geo.box(at(base, 4.8, 0.82, z), 0.03, 0.14, 0.3, AMBER, solid())
+    geo.box(at(base, -4.77, 0.8, z), 0.03, 0.16, 0.22, RED, solid())
+  }
   for (const x of [3.2, -3.0])
-    for (const z of [1.1, -1.1]) geo.geometry(w, at(base, x, 0.48, z), DARK, solid())
+    for (const z of [1.1, -1.1]) {
+      geo.geometry(BUS_WHEEL, at(base, x, 0.48, z), DARK, solid())
+      geo.geometry(BUS_HUB, at(base, x, 0.48, z), CHROME, solid())
+    }
 }
 
 // Police barricade, 2.2 m wide, red and white bars (local x = across).

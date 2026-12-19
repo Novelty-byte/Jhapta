@@ -19,7 +19,7 @@ export interface Stall {
 
 const C = (hex: number) => new THREE.Color(hex)
 const solid = (seed = 0, sway = 0): [number, number, number, number] => [0, STYLE.solid, seed, sway]
-const BIKE = [0xb71c1c, 0xb71c1c, 0xa01818, 0x1d1d1f, 0x263c73, 0x8e1b1b].map(C)
+const BIKE = [0xb71c1c, 0xb71c1c, 0xa01818, 0x1d1d1f, 0x1d1d1f, 0x263c73, 0x8e1b1b, 0x9a9c9e, 0x1f5fa8, 0x23402c].map(C)
 const DARK = C(0x151515)
 const GREY = C(0x5a5a58)
 const CHROME = C(0xb0b0aa)
@@ -41,23 +41,37 @@ const _s = new THREE.Vector3()
 const place = (x: number, y: number, z: number, ry: number, sx: number, sy: number, sz: number, rx = 0, rz = 0) =>
   _m.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz))
 
-// A parked 70 cc bike on its side stand (local x = forward), about 250 triangles.
+// A parked 70 cc bike on its side stand (local x = forward), about 450 triangles: spoked-looking wheels, an
+// open frame round the engine, a teardrop tank, a padded seat, a round headlamp.
+const PILL = new THREE.SphereGeometry(1, 8, 5)
+const LAMP8 = new THREE.CylinderGeometry(1, 1, 1, 8).rotateX(Math.PI / 2)
+const LENS = C(0xe8e2cc)
+const SPOKES = C(0x5f5f5b) // a wheel's spokes seen at once, darker than its chrome
 function parkedBike(g: GeoBuilder, base: THREE.Matrix4, paint: THREE.Color) {
   base = base.clone()
-  for (const x of [0.62, -0.62]) {
-    g.geometry(WHEEL, at(base, x, 0.3, 0).multiply(new THREE.Matrix4().makeScale(0.3, 0.3, 0.08)), DARK, solid())
-    g.geometry(WHEEL, at(base, x, 0.3, 0).multiply(new THREE.Matrix4().makeScale(0.12, 0.12, 0.09)), CHROME, solid())
+  const scaled = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) =>
+    at(base, x, y, z, rx, ry, rz).multiply(new THREE.Matrix4().makeScale(sx, sy, sz))
+  for (const x of [0.6, -0.6]) {
+    g.geometry(WHEEL, scaled(x, 0.29, 0, 0.29, 0.29, 0.07), DARK, solid())
+    g.geometry(WHEEL, scaled(x, 0.29, 0, 0.21, 0.21, 0.075), SPOKES, solid())
   }
-  g.box(at(base, 0, 0.32, 0), 0.9, 0.2, 0.16, paint, solid())
-  g.box(at(base, 0.25, 0.56, 0), 0.42, 0.18, 0.24, paint, solid())
-  g.box(at(base, -0.18, 0.7, 0), 0.62, 0.07, 0.24, DARK, solid())
-  g.box(at(base, 0.05, 0.2, 0), 0.32, 0.2, 0.2, GREY, solid())
-  g.box(at(base, 0.56, 0.3, 0, 0, 0, 0.35), 0.06, 0.62, 0.12, CHROME, solid())
-  g.box(at(base, 0.5, 0.92, 0), 0.05, 0.03, 0.66, CHROME, solid())
-  g.box(at(base, 0.64, 0.78, 0), 0.08, 0.12, 0.15, GREY, solid())
-  g.box(at(base, -0.58, 0.56, 0), 0.42, 0.04, 0.16, DARK, solid())
-  g.box(at(base, 0.62, 0.62, 0), 0.32, 0.03, 0.12, paint, solid())
-  g.box(at(base, -0.25, 0.22, -0.13), 0.62, 0.06, 0.06, CHROME, solid())
+  g.box(at(base, 0.05, 0.2, 0), 0.3, 0.22, 0.2, GREY, solid()) // engine
+  g.box(at(base, 0.17, 0.58, 0, 0, 0, 0.656), 0.82, 0.05, 0.05, paint, solid()) // backbone, steering head to the swingarm
+  g.geometry(PILL, scaled(0.24, 0.67, 0, 0.22, 0.09, 0.12, 0, 0, -0.1), paint, solid()) // tank
+  g.box(at(base, -0.16, 0.47, 0), 0.22, 0.2, 0.19, paint, solid()) // side covers
+  g.geometry(PILL, scaled(-0.22, 0.73, 0, 0.33, 0.05, 0.12), DARK, solid()) // seat
+  for (const z of [0.1, -0.1]) {
+    g.box(at(base, -0.3, 0.29, z, 0, 0, 0.12), 0.6, 0.03, 0.03, DARK, solid()) // swingarm
+    g.box(at(base, -0.45, 0.47, z, 0, 0, 1.04), 0.39, 0.035, 0.035, CHROME, solid()) // shock
+  }
+  g.box(at(base, 0.56, 0.3, 0, 0, 0, 0.35), 0.06, 0.62, 0.12, CHROME, solid()) // fork
+  g.box(at(base, 0.5, 0.92, 0), 0.05, 0.03, 0.66, CHROME, solid()) // handlebar
+  g.geometry(LAMP8, scaled(0.64, 0.8, 0, 0.08, 0.08, 0.07, 0, Math.PI / 2), CHROME, solid()) // headlamp
+  g.geometry(LAMP8, scaled(0.68, 0.8, 0, 0.068, 0.068, 0.01, 0, Math.PI / 2), LENS, solid())
+  g.box(at(base, -0.62, 0.56, 0), 0.4, 0.03, 0.18, DARK, solid()) // carrier
+  g.box(at(base, -0.62, 0.5, 0, 0, 0, -0.25), 0.42, 0.02, 0.12, paint, solid()) // rear mudguard
+  g.box(at(base, 0.62, 0.62, 0), 0.32, 0.03, 0.12, paint, solid()) // front mudguard
+  g.box(at(base, -0.25, 0.22, -0.13), 0.62, 0.06, 0.06, CHROME, solid()) // exhaust
 }
 
 function lumps(g: GeoBuilder, x: number, y: number, z: number, ry: number, w: number, d: number, col: THREE.Color, size: number, n: number, rnd: () => number, stretch = 1) {

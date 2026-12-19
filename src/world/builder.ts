@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Surface styles read by the world shader (material.ts).
 export const STYLE = {
@@ -134,6 +135,17 @@ export class GeoBuilder {
 }
 
 // Small deterministic random generator (mulberry32).
+// A profile (x, y) extruded along z, centred on z = 0, with its edges rounded by r: the outline stays where
+// the points put it (the bevel eats into the caps) and the rounding is smooth-shaded, the profile's corners
+// kept sharp.
+export function roundedExtrude(points: [number, number][], depth: number, r: number, segments = 3) {
+  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)))
+  const t = Math.min(r, depth / 2 - 0.001)
+  const g = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * t, bevelEnabled: true, bevelThickness: t, bevelSize: r, bevelOffset: -r, bevelSegments: segments, curveSegments: 6 })
+  g.translate(0, 0, -(depth - 2 * t) / 2)
+  return toCreasedNormals(g, 0.65)
+}
+
 export function rng(seed: number) {
   let a = Math.floor(seed * 4294967296) >>> 0 || 1
   return () => {
