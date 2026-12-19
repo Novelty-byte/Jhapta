@@ -61,6 +61,8 @@ export class Player {
   private t = 0 // progress of getting on or off
   private from = new THREE.Vector3()
   private fromHeading = 0
+  private mountSide = 1 // getting on from the bike's left (1) or right (-1)
+  private walkIn = false // getting on: still walking to the bike's side
 
   avatar: Avatar
   bike: Bike
@@ -128,9 +130,15 @@ export class Player {
       if (input.tapped('use') && this.nearBike() && Math.abs(this.bike.speed) < 1) {
         this.state = 'mount'
         this.t = 0
-        this.from.set(this.x, this.y, this.z)
-        this.fromHeading = this.heading
-        a.play('Interact', 0.15, 1.6)
+        this.walkIn = true // first walking to the bike's side
+        // get on from the side he's on (left first if level), or the other one if that's against a wall
+        const [fx, fz] = this.bike.forward()
+        const mine = (this.x - this.bike.x) * fz - (this.z - this.bike.z) * fx < -0.1 ? -1 : 1
+        this.mountSide = mine
+        for (const s of [mine, -mine]) {
+          const px = this.bike.x + fz * s * 0.62, pz = this.bike.z - fx * s * 0.62
+          if (!col.inside(px, pz) && col.ray(this.x, this.z, px, pz) > 0.5) { this.mountSide = s; break }
+        }
       }
     } else if (this.state === 'ride') {
       if (input.tapped('use') && Math.abs(this.bike.speed) < 4) {
@@ -144,22 +152,55 @@ export class Player {
     this.bike.update(dt, this.state === 'ride' ? { x: input.move.x, y: input.move.y, brake: input.brake } : null, col, surface)
 
     if (this.state === 'mount') {
-      // step to the bike's left side and swing on
-      this.t += dt / 0.45
-      const seat = this.bike.seat.getWorldPosition(new THREE.Vector3())
-      const k = Math.min(1, this.t)
-      const e = k * k * (3 - 2 * k)
-      this.x = this.from.x + (this.bike.x - this.from.x) * e
-      this.z = this.from.z + (this.bike.z - this.from.z) * e
-      this.y = this.from.y + (seat.y - a.hipsHeight + 0.08 - this.from.y) * e
-      let dh = this.bike.heading - this.fromHeading
-      dh = Math.atan2(Math.sin(dh), Math.cos(dh))
-      this.heading = this.fromHeading + dh * e
-      if (this.t >= 1) {
-        this.state = 'ride'
-        this.bike.ridden = true
-        seatOn(a, this.bike)
-        a.play('Idle', 0.1)
+      const [fx, fz] = this.bike.forward()
+      const s = this.mountSide
+      const mx = this.bike.x + fz * s * 0.62 - fx * 0.05, mz = this.bike.z - fx * s * 0.62 - fz * 0.05
+      if (this.walkIn) {
+        // walk to the bike's side, then turn to face along it
+        const dx = mx - this.x, dz = mz - this.z, d = Math.hypot(dx, dz)
+        const step = WALK * dt
+        let dh = this.bike.heading - this.heading
+        if (d > step) {
+          this.x += (dx / d) * step
+          this.z += (dz / d) * step
+          dh = Math.atan2(dx, dz) - this.heading
+          a.play('Walk', 0.15)
+          a.setTimeScale(WALK / WALK_CLIP)
+        } else {
+          this.x = mx
+          this.z = mz
+          a.play('Idle', 0.2)
+        }
+        dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+        this.heading += dh * Math.min(1, dt * 10)
+        this.y = surface.height(this.x, this.z)
+        this.t += dt
+        if ((d <= step && Math.abs(dh) < 0.08) || this.t > 3) {
+          this.walkIn = false
+          this.t = 0
+          this.from.set(this.x, this.y, this.z)
+          this.fromHeading = this.heading
+        }
+      } else {
+        // the leg goes over, then he slides across onto the seat and sits
+        this.t += dt / 0.95
+        const k = Math.min(1, this.t)
+        const ease = (p: number, q: number) => { const t = Math.min(1, Math.max(0, (k - p) / (q - p))); return t * t * (3 - 2 * t) }
+        const across = ease(0.3, 0.85)
+        const seat = this.bike.seat.getWorldPosition(new THREE.Vector3())
+        this.x = this.from.x + (this.bike.x - this.from.x) * across
+        this.z = this.from.z + (this.bike.z - this.from.z) * across
+        this.y = this.from.y + (seat.y - a.hipsHeight + 0.08 - this.from.y) * ease(0.45, 1) + 0.06 * Math.sin(Math.PI * ease(0.05, 0.6))
+        let dh = this.bike.heading - this.fromHeading
+        dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+        this.heading = this.fromHeading + dh * ease(0, 0.5)
+        if (this.t >= 1) {
+          this.state = 'ride'
+          this.bike.ridden = true
+          this.bike.rest = 1 // the left foot is already on the road
+          seatOn(a, this.bike)
+          a.play('Idle', 0.1)
+        }
       }
     } else if (this.state === 'dismount') {
       this.t += dt / 0.35
@@ -196,6 +237,7 @@ export class Player {
 
     a.update(dt)
     if (this.state === 'ride' || this.state === 'dismount') ridePose(a, this.bike)
+    else if (this.state === 'mount' && !this.walkIn) a.mountPose(Math.min(1, this.t), this.mountSide)
     // the head turns towards where the camera looks (within reach): looking round turns Shani's head too
     let want = 0
     if (this.state === 'walk' || this.state === 'ride') {

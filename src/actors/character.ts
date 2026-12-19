@@ -266,6 +266,36 @@ export class Avatar {
     this.turn('head', X, pitch)
   }
 
+  // Getting on the bike (k 0..1), standing beside it on side s (1: its left): the far leg swings up, out and over
+  // the seat, then both legs settle into the stopped riding pose (riderPose with rest 1), the hands go to the bars.
+  mountPose(k: number, s: number) {
+    const ease = (a: number, b: number) => { const t = Math.min(1, Math.max(0, (k - a) / (b - a))); return t * t * (3 - 2 * t) }
+    const up = ease(0.05, 0.4) * (1 - ease(0.5, 0.85))
+    const sit = ease(0.4, 1)
+    const mix = (lift: number, end: number) => lift * up * (1 - sit) + end * sit
+    for (const leg of ['l', 'r']) {
+      const sd = leg === 'l' ? 1 : -1
+      const swing = (leg === 'r') === (s > 0)
+      const endX = leg === 'l' ? -0.45 : -1.4, endZ = leg === 'l' ? 0.4 : -0.18, endY = leg === 'l' ? 0 : -0.24
+      const endCalf = leg === 'l' ? 0.35 : 1.5, endFoot = leg === 'l' ? -0.05 : -0.15
+      this.turn(`thigh_${leg}`, X, swing ? mix(0.45, endX) : endX * sit)
+      this.turn(`thigh_${leg}`, Z, swing ? mix(sd * 1.3, endZ) : endZ * sit)
+      this.turn(`thigh_${leg}`, Y, endY * sit)
+      this.turn(`calf_${leg}`, X, swing ? mix(1.2, endCalf) : endCalf * sit)
+      this.turn(`foot_${leg}`, X, endFoot * sit)
+    }
+    this.turn('spine_02', X, 0.28 * sit - 0.15 * up * (1 - sit))
+    this.turn('spine_01', Z, s * 0.2 * up * (1 - sit)) // leans over the bike as the leg goes up
+    for (const arm of ['l', 'r']) {
+      const sd = arm === 'l' ? 1 : -1
+      const reach = ease(0.35, 0.95)
+      this.turn(`upperarm_${arm}`, X, -0.95 * reach)
+      this.turn(`upperarm_${arm}`, Z, sd * 0.22 * reach)
+      this.turn(`lowerarm_${arm}`, X, -0.35 * reach)
+    }
+    this.turn('head', X, -0.2 * sit)
+  }
+
   // Sitting on the bike, hands on the bars: set on top of the Idle clip after the mixer runs. rest (0..1):
   // stopped, the left leg comes off the footrest and the foot goes down to the road.
   riderPose(steer: number, rest = 0) {
