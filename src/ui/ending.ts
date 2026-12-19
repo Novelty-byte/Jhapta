@@ -1,15 +1,16 @@
-// End screen (plan sections 3 and 10): "If your phone is snatched", then the credits. Short lines, English with
-// Roman Urdu. The numbers were checked on 16 Dec 2026 (plan section 10).
+// End screen (plan sections 3 and 10): "If your phone is snatched", then the credits. English with Roman Urdu;
+// the English is plan section 10 word for word. The numbers were checked on 16 Dec 2026 and again on 19 Dec 2026.
+const link = (url: string) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`
 const STEPS: [string, string][] = [
-  ['<b>Report it to CPLC (Karachi):</b> call <b>1102</b> (24/7), or 021-35662222 / 021-35682222, and give your phone\'s IMEI number.',
+  ['<b>Report it to CPLC (Karachi):</b> call <b>1102</b> (24/7), or 021-35662222 / 021-35682222, and give your phone\'s IMEI number. CPLC saves it in its database of snatched phones.',
     'CPLC ko 1102 pe call karein aur IMEI number batayein.'],
   ['<b>Report it to the police:</b> call <b>15</b> and get an FIR or a copy of your application. PTA asks for it.',
     '15 pe call karein, FIR ya application ki copy lein.'],
-  ['<b>Block the phone with PTA:</b> complain at <b>complaint.pta.gov.pk</b> ("Stolen Mobile Handset / IMEI Related Complaint") with the IMEI, your CNIC and the FIR number. Helpline <b>0800-55055</b>.',
+  [`<b>Block the phone with PTA:</b> file a complaint on PTA's Complaint Management System, ${link('https://complaint.pta.gov.pk')}, under "Stolen Mobile Handset / IMEI Related Complaint". You need the IMEI (it's on the phone's box), the SIM numbers last used, brand, model and colour, your CNIC details, where and when it happened, and the FIR number. PTA helpline: <b>0800-55055</b>.`,
     'PTA ki website pe complaint karein, phone block ho jayega.'],
-  ['<b>Protect your money:</b> call your mobile operator from any phone to block your SIM, then your bank and mobile wallet to block your cards and apps. They can block them straight away with your consent.',
+  ['<b>Protect your money:</b> call your mobile operator from any phone to block your SIM, then call your bank and mobile wallet and ask them to block your digital channels and cards. Under State Bank rules, call-centre agents can block them straight away with your consent, before full verification, even if you call from another number.',
     'Pehle SIM band karwayein, phir bank aur wallet ko call karein.'],
-  ['<b>Never buy a snatched phone:</b> before buying a used phone, text its IMEI to <b>8484</b> or check it on <b>dirbs.pta.gov.pk</b>.',
+  [`<b>Never buy a snatched phone:</b> before buying a used phone, text its IMEI to <b>8484</b> or check it on ${link('https://dirbs.pta.gov.pk')} to see if it was reported stolen.`,
     'Purana phone lene se pehle IMEI 8484 pe bhej ke check karein.'],
   ['<b>Do it today:</b> dial <b>*#06#</b> to see your IMEI and save it somewhere other than your phone.',
     'Aaj hi *#06# milayein aur IMEI kahin aur likh lein.'],

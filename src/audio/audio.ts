@@ -4,6 +4,7 @@ let ctx: AudioContext | null = null
 let music: GainNode | null = null
 let sfx: GainNode | null = null
 const waiting: ((c: AudioContext) => void)[] = []
+const level = { music: 1, sfx: 1 } // the settings' sliders, 0..1
 
 function unlock() {
   removeEventListener('pointerdown', unlock)
@@ -14,12 +15,19 @@ function unlock() {
     return // no Web Audio: the game stays silent
   }
   music = ctx.createGain()
-  music.gain.value = 0.5
   music.connect(ctx.destination)
   sfx = ctx.createGain()
-  sfx.gain.value = 0.9
   sfx.connect(ctx.destination)
+  setVolume(level.music, level.sfx)
   for (const fn of waiting.splice(0)) fn(ctx)
+}
+
+// Music and sound-effects volume from the settings (applied once sound is allowed).
+export function setVolume(m: number, s: number) {
+  level.music = m
+  level.sfx = s
+  if (music) music.gain.value = 0.5 * m
+  if (sfx) sfx.gain.value = 0.9 * s
 }
 addEventListener('pointerdown', unlock)
 addEventListener('keydown', unlock)

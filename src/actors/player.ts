@@ -88,6 +88,10 @@ export class Player {
     this.z = z
     this.y = surface.height(x, z)
     this.heading = heading
+    // the model and its shadow too, so Shani stands there before his first update (behind the title and menus)
+    this.avatar.root.position.set(x, this.y, z)
+    this.avatar.root.rotation.y = heading
+    this.shadow.position.set(x, this.y + 0.02, z)
   }
 
   // For checkpoints: Shani on the bike, or standing with the bike parked on his right (left if that's a wall).
@@ -114,6 +118,7 @@ export class Player {
     if (col.inside(bx, bz) || col.ray(x, z, bx, bz) < 1) { bx = x - rx * 1.8; bz = z - rz * 1.8 }
     this.bike.place(bx, bz, heading + 0.35, surface.height(bx, bz))
     a.play('Idle', 0)
+    a.update(0) // the idle pose at once, not the bind pose, while the game is paused
   }
 
   update(dt: number, input: Input, camYaw: number, col: Collision, surface: Surface) {

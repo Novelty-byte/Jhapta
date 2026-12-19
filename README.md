@@ -12,11 +12,17 @@ npm run build    # static site in dist/
 ```
 
 Controls: WASD or arrows, Shift run, E get on or off the bike, Space brake, drag to look. On a phone: joystick and buttons.
-The ☰ button opens chapter select (also shown at start). In story scenes, tap, click or Space finishes a line, then goes to the next; Skip ends the scene.
+The game opens on a title screen; "Tap to start" (which also turns the sound on) leads to chapter select. The ☰ button opens the menu: chapters, and Settings (music and sound-effects volume, Low/High quality, English subtitles on or off). In story scenes, tap, click or Space finishes a line, then goes to the next; Skip ends the scene.
 
-Debug: `?debug=1` shows fps and draw calls and exposes `window.jhapta`: `mission('m2', 5)` jumps to a mission step, `heat(2)` sets the police heat, `teleport(x, z)` moves Shani, `snatch.trigger()` starts a street snatching soon, `night(true)` switches to night, `level('keamari')` loads the Keamari docks. `?view=top` and `?view=street` fly a free camera over the map.
+Quality: High on computers, Low on phones, until a choice is made in Settings. Left on its own, High drops to Low when the frame rate stays under 40 for 5 seconds, and Low lowers the resolution (down to 0.7) while it stays under 30. Low means pixel ratio 1, no wind sway, no rooms traced behind upper-floor windows, half-size textures, and no MSAA on computers; textures and MSAA change on the next load.
 
-Progress (missions finished, last checkpoint, money and Izzat) is kept in the browser's localStorage under `jhapta.save.1`.
+Loading: the title screen shows at once while Saddar, Shani and the street people load. Once it is up, the mission characters load in the background, one at a time in story order, then the Keamari map file. Keamari itself is built when mission 6 starts (building it blocks the page for a few seconds).
+
+Debug: `?debug=1` shows fps and draw calls and exposes `window.jhapta`: `mission('m2', 5)` jumps to a mission step, `heat(2)` sets the police heat, `teleport(x, z)` moves Shani, `snatch.trigger()` starts a street snatching soon, `night(true)` switches to night, `level('keamari')` loads the Keamari docks, `setQuality('low')` and `quality()` set and show the quality. `?fixq` stops the quality and resolution changing on their own (for measuring). `?view=top` and `?view=street` fly a free camera over the map.
+
+Progress (missions finished, last checkpoint, money and Izzat) and the settings are kept in the browser's localStorage under `jhapta.save.1`.
+
+`public/og.jpg` (the link preview, 1200×630) is a screenshot of the title screen.
 
 ## Assets
 

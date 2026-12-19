@@ -61,10 +61,13 @@ vInfo = aInfo;
 // Shared by every world material: the clock for the wind, and the sway on (1) or off (0, Low quality).
 export const worldTime = { value: 0 }
 export const worldSway = { value: 1 }
+// Interior mapping (Low quality turns some off): 1 rooms behind windows and shop insides, 0.5 shop insides only, 0 neither.
+export const worldRooms = { value: 1 }
 
 const FRAG_HEAD = /* glsl */ `
 uniform highp sampler2DArray tArr;
 uniform vec3 uSkyRefl;
+uniform float uRooms;
 varying vec3 vWall;
 varying vec4 vInfo;
 ${COMMON}
@@ -278,7 +281,12 @@ if (style < 0.5) {
     float hw = hash12(vec2(seed * 31.0 + wi, fi * 7.0 + seed * 3.0));
     vec3 wc = vec3(0.05, 0.05, 0.055);
     vec3 wg = vec3(0.0);
-    if (win > 0.0 && detail > 0.0) {
+    if (win > 0.0 && detail > 0.0 && uRooms < 0.75) {
+      // Low quality: plain glass and the tube lights of a few rooms (more at night), no room traced behind it
+      float lit = step(0.9 - 0.42 * uNight, fract(hw * 41.0));
+      wc = vec3(0.02);
+      wg = vec3(0.55, 0.53, 0.48) * ROOM_LIGHT * (1.0 + 2.5 * lit) + uSkyRefl * 0.12;
+    } else if (win > 0.0 && detail > 0.0) {
       vec3 r = wallRay();
       float fres = pow(1.0 - max(dot(normalize(cameraPosition - vWPos), normalize(vWNrm)), 0.0), 3.0);
       vec3 p = vec3(wx, fy, 0.0);
@@ -352,7 +360,7 @@ if (style < 0.5) {
     vec3 sg = vec3(0.0);
     if (hb > 0.38) {
       vec3 inside = vec3(0.1, 0.085, 0.07); // what an open shop averages to from far away
-      if (open > 0.0 && detail > 0.0) inside = mix(inside, shopInside(vec3(fx, y, 0.0), wallRay(), bw, hb, seed), detail);
+      if (open > 0.0 && detail > 0.0 && uRooms > 0.25) inside = mix(inside, shopInside(vec3(fx, y, 0.0), wallRay(), bw, hb, seed), detail);
       sg = inside * SHOP_LIGHT * (1.0 + 1.4 * uNight);
       // the rolled-up shutter at the top of the opening
       float shutterTop = band(y, 2.68, 2.9, fw);
@@ -483,6 +491,7 @@ export function createWorldMaterial(o: WorldMaterialOptions) {
     shader.uniforms.uSkyRefl = { value: o.skyReflection }
     shader.uniforms.uTime = worldTime
     shader.uniforms.uSway = worldSway
+    shader.uniforms.uRooms = worldRooms
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_HEAD)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_SWAY)

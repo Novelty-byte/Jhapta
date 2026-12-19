@@ -6,11 +6,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#2a1f1a" />
     <title>Jhapta</title>
+    <meta property="og:title" content="Jhapta: a crime story in Saddar, Karachi" />
+    <meta property="og:description" content="Ride a 70cc bike through Saddar, work off a debt to Seth Ghaffar, then find out where the snatched phones go. A 3D story game that plays in the browser, on a phone or a computer." />
+    <meta property="og:image" content="https://jhapta.vercel.app/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
-  <body>
+  <body class="cinema">
     <canvas id="scene"></canvas>
     <div id="grade"></div>
-    <p id="status">Saddar load ho raha hai…</p>
+    <div id="title">
+      <h1>JHAPTA</h1>
+      <p class="tag">Saddar, Karachi ki ek kahani<small>A story of Saddar, Karachi</small></p>
+      <p id="status">Saddar load ho raha hai…<small>Loading Saddar…</small></p>
+      <button type="button" class="start" hidden>Shuru karo<small>Tap to start</small></button>
+    </div>
     <p id="credit">© OpenStreetMap contributors</p>
     <script type="module" src="/src/main.ts"></script>
   </body>

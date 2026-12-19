@@ -101,6 +101,11 @@ export class Avatar {
 
     this.mixer = new THREE.AnimationMixer(this.model)
     for (const clip of asset.clips) this.actions.set(clip.name, this.mixer.clipAction(clip))
+    // A hidden avatar (a pooled street person out of view, Shani during a scene in the city) skips the
+    // renderer's matrix update of its bones: about a thousand hidden bones were updated every frame.
+    this.root.updateMatrixWorld = function (force?: boolean) {
+      if (this.visible) THREE.Group.prototype.updateMatrixWorld.call(this, force)
+    }
   }
 
   play(name: string, fade = 0.2, timeScale = 1) {

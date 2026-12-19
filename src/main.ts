@@ -26,7 +26,9 @@ import { MISSIONS2, useYard } from './missions/act2'
 import { portraitTexture } from './missions/sets'
 import { PhoneUI } from './ui/phone'
 import { showEnding } from './ui/ending'
-import { writeSave } from './missions/save'
+import { openSettings } from './ui/settings'
+import { loadSave, writeSave, type Settings } from './missions/save'
+import { setVolume } from './audio/audio'
 import { buildRoads } from './city/roads'
 import { Traffic, type Source } from './city/traffic'
 import { People } from './city/people'
@@ -34,7 +36,7 @@ import { Snatch } from './city/snatch'
 import { StreetSounds } from './city/sounds'
 import { Bubble } from './ui/bubble'
 import { sting, thud, whoosh } from './audio/sfx'
-import { worldSway, worldTime } from './world/material'
+import { worldRooms, worldSway, worldTime } from './world/material'
 
 // Shani walks and rides around Saddar; missions, story scenes, police chases and music (phase 3).
 // ?view=top (from above) or ?view=street (eye level at Empress Market) fly a free camera instead; ?debug=1 shows fps.
@@ -42,11 +44,26 @@ const params = new URLSearchParams(location.search)
 const view = params.get('view')
 const phone = matchMedia('(pointer: coarse)').matches
 
+// Quality (plan sections 5 and 12): High on desktop, Low on phones unless chosen in the settings.
+// High: pixel ratio up to 1.5, wind sway, rooms behind the windows. Low: pixel ratio 1 (lowered on its own while
+// the frame rate stays under 30), no sway, no rooms traced behind the windows, half-size textures, and on a
+// computer no MSAA (it cost this laptop's Intel graphics 4 to 6 fps; phone GPUs resolve it almost for free).
+// Textures and MSAA are fixed when the page loads, so a change to them waits for the next visit.
+const effective = (s: Settings): 'high' | 'low' => (s.quality === 'auto' ? (phone ? 'low' : 'high') : s.quality)
+let quality = effective(loadSave().settings)
+let resScale = 1
+const LOW_ROOMS = 0.5 // Low keeps the shop insides (0.5), drops the rooms behind upper windows
+function applyQuality() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.5 : 1) * (quality === 'low' ? resScale : 1))
+  renderer.setSize(innerWidth, innerHeight, false)
+  worldSway.value = quality === 'high' ? 1 : 0
+  worldRooms.value = quality === 'high' ? 1 : LOW_ROOMS
+}
+
 patchFog()
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1 : 1.5))
-renderer.setSize(window.innerWidth, window.innerHeight, false)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: phone || quality === 'high', powerPreference: 'high-performance' })
+applyQuality()
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 
 const scene = new THREE.Scene()
@@ -65,7 +82,7 @@ function setNight(on: boolean) {
   world.setNight(on)
 }
 
-const WORLD_OPTS = { textureSize: phone ? 256 : 512, lightPpm: 0.8 }
+const WORLD_OPTS = { textureSize: quality === 'low' ? 256 : 512, lightPpm: 0.8 }
 const engine = new EngineSound()
 let world: World
 let shani: CharacterAsset
@@ -108,8 +125,11 @@ addEventListener('resize', () => {
 })
 
 const [tx, tz] = world.tower ?? [0, 0]
+const titleEl = document.querySelector<HTMLElement>('#title')!
 if (view === 'top' || view === 'street') {
   // free camera for checking the map
+  titleEl.remove()
+  document.body.classList.remove('cinema')
   const controls = new MapControls(camera, renderer.domElement)
   controls.enableDamping = true
   controls.maxPolarAngle = Math.PI / 2 - 0.02
@@ -180,23 +200,42 @@ if (view === 'top' || view === 'street') {
     police: '/characters/police.glb', seth: '/characters/seth.glb', abbu: '/characters/abbu.glb',
     ammi: '/characters/ammi.glb', rukhsana: '/characters/rukhsana.glb', jaggu: '/characters/jaggu.glb',
   }
+  // A character loads once: a mission that needs it and the background loading share the same request.
+  const loading: Partial<Record<Need, Promise<void>>> = {}
+  function fetchChar(n: Need) {
+    return (loading[n] ??= loadCharacter(urls[n]).then(
+      (a) => {
+        assets[n] = a
+        // Ammi's dupatta tube reads as a poncho from most angles: she wears the kameez alone
+        if (n === 'ammi') a.scene.traverse((o) => {
+          if (o.name.includes('dupatta')) o.visible = false
+        })
+        if (n === 'police') police.asset = a
+      },
+      (err) => {
+        delete loading[n] // a mission that needs it tries again, and shows the error screen if that fails too
+        throw err
+      },
+    ))
+  }
   async function need(names: Need[]) {
     const missing = names.filter((n) => !assets[n])
     if (!missing.length) return
     showStatus('Load ho raha hai… <small>(Loading…)</small>')
     try {
-      const got = await Promise.all(missing.map((n) => loadCharacter(urls[n])))
-      missing.forEach((n, i) => (assets[n] = got[i]))
-      // Ammi's dupatta tube reads as a poncho from most angles: she wears the kameez alone
-      assets.ammi?.scene.traverse((o) => {
-        if (o.name.includes('dupatta')) o.visible = false
-      })
-      police.asset = assets.police ?? null
+      await Promise.all(missing.map(fetchChar))
       hideStatus()
     } catch (err) {
       loadFailed(err)
       throw err
     }
+  }
+  // Background loading (plan section 14), after the first frames: the mission characters one at a time, in story
+  // order, then the Keamari map file. Building Keamari blocks the page for seconds, so that still happens when
+  // mission 6 starts, behind its loading line.
+  async function prefetch() {
+    for (const n of ['seth', 'abbu', 'police', 'ammi', 'jaggu', 'rukhsana'] as Need[]) await fetchChar(n).catch(() => {})
+    void fetch('/maps/keamari.json').catch(() => {})
   }
   const roads = buildRoads(world.map, collision, surface)
   // the two areas: Saddar, and Keamari (built the first time mission 6 needs it, with the container yard)
@@ -276,7 +315,6 @@ if (view === 'top' || view === 'street') {
   crew.onCaught = () => story.fail(['Pakde gaye!', 'They caught you! Back to the checkpoint.'])
 
   // the living city (plan section 4): traffic, street people and vendors, snatchers, street sounds
-  worldSway.value = phone ? 0 : 1
   const traffic = new Traffic(world.material, roads)
   const people = new People(roads, world.stalls, collision, surface)
   const snatch = new Snatch(world.material, roads, people)
@@ -349,9 +387,22 @@ if (view === 'top' || view === 'street') {
   const keys = hud2.querySelector<HTMLElement>('.keys')
   setTimeout(() => keys?.classList.add('fade'), 12000)
 
+  // settings (from the menu), saved with the progress
+  const settings = story.save.settings
+  function applySettings() {
+    setVolume(settings.music, settings.sfx)
+    document.body.classList.toggle('no-en', !settings.english)
+    const q = effective(settings)
+    if (q === quality) return
+    quality = q
+    resScale = 1
+    applyQuality()
+  }
+  applySettings()
+
   // chapter select: open from the start (plan section 1), and from the menu button
   let paused = true
-  async function menu(first: boolean) {
+  async function menu(first: boolean): Promise<void> {
     paused = true
     const s = story.save
     const items: MenuItem[] = []
@@ -359,7 +410,15 @@ if (view === 'top' || view === 'street') {
     else if (s.at) items.push({ id: 'continue', label: ['Jaari rakho', 'Continue'] })
     story.list.forEach((m, i) => items.push({ id: m.id, label: [`${i + 1}. ${m.name[0]}`, `Mission ${i + 1}: ${m.name[1]}`], done: s.done.includes(m.id) }))
     if (first) items.push({ id: 'roam', label: ['Saddar mein ghoomo', 'Free roam'] })
+    items.push({ id: 'settings', label: ['Settings', 'Sound, quality, subtitles'] })
     const id = await openMenu(first ? ['Kahani chuno', 'Choose a chapter'] : ['Menu', 'Pause'], items, !first)
+    if (id === 'settings') {
+      await openSettings(settings, () => quality, () => {
+        applySettings()
+        writeSave(story.save)
+      })
+      return menu(first)
+    }
     paused = false
     if (id === 'continue' && s.at) story.start(s.at.m, s.at.step, s.at.pose)
     else if (id === 'restart') story.restart()
@@ -367,7 +426,48 @@ if (view === 'top' || view === 'street') {
     else if (id !== 'close') story.start(id)
   }
   hud.menu.addEventListener('click', () => menu(false))
-  menu(true)
+
+  // the title (index.html) shows while Saddar loads; now "Tap to start", which also turns the sound on
+  // (audio.ts starts it on the first tap or key), then chapter select
+  const start = titleEl.querySelector<HTMLButtonElement>('.start')!
+  start.hidden = false
+  titleEl.classList.add('ready')
+  const go = (e: Event) => {
+    if (e instanceof KeyboardEvent) {
+      if (e.code !== 'Enter' && e.code !== 'Space') return
+      e.preventDefault() // or the same key press would also press the menu's first button (chapter 1)
+    }
+    removeEventListener('keydown', go)
+    titleEl.remove()
+    document.body.classList.remove('cinema')
+    void menu(true)
+  }
+  titleEl.addEventListener('click', go, { once: true })
+  addEventListener('keydown', go)
+  setTimeout(() => void prefetch(), 1500)
+
+  // Frame-rate watch while playing (plan section 12): with quality on 'auto', High drops to Low if the average stays
+  // under 40 fps for 5 seconds; on Low the resolution steps down (to 0.7) while it stays under 30.
+  let watchT = 0, watchN = 0, watchLast = 0
+  function watchFps() {
+    const now = performance.now()
+    const d = (now - watchLast) / 1000
+    watchLast = now
+    if (d > 0.25) return void (watchT = watchN = 0) // after a pause, a load or a hidden tab: start again
+    watchT += d
+    watchN++
+    if (watchT < 5) return
+    const fps = watchN / watchT
+    watchT = watchN = 0
+    if (quality === 'high' && fps < 40 && settings.quality === 'auto') {
+      settings.quality = 'low'
+      writeSave(story.save)
+      applySettings()
+    } else if (quality === 'low' && fps < 30 && resScale > 0.75) {
+      resScale -= 0.15
+      applyQuality()
+    }
+  }
 
   const timer = new THREE.Timer()
   timer.connect(document)
@@ -385,6 +485,13 @@ if (view === 'top' || view === 'street') {
         heat: (n: number) => police.setHeat(n),
         night: (on: boolean) => setNight(on),
         mission: (id: string, step = 0) => story.start(id, step),
+        quality: () => ({ quality, resScale, setting: settings.quality, pixelRatio: renderer.getPixelRatio() }),
+        setQuality(q: Settings['quality']) {
+          settings.quality = q
+          applySettings()
+        },
+        rooms: (v: number) => (worldRooms.value = v),
+        assets,
       },
     })
   }
@@ -448,6 +555,7 @@ if (view === 'top' || view === 'street') {
         crew.push(bike.x, bike.z)
       }
       story.update(dt)
+      if (!params.has('fixq')) watchFps()
     }
     if (levelName === 'saddar') cats.update(dt, player.x, player.z, player.speed)
     marker.update(t)
