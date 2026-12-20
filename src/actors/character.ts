@@ -304,7 +304,7 @@ export class Avatar {
       const down = s === 'l' ? rest : 0
       this.turn(`thigh_${s}`, X, -1.4 + down * 0.95)
       this.turn(`thigh_${s}`, Z, sd * (0.18 + down * 0.22))
-      this.turn(`thigh_${s}`, Y, sd * 0.24 * (1 - down)) // on the footrest: the knee swings out, clear of the tank
+      this.turn(`thigh_${s}`, Y, sd * 0.12 * (1 - down)) // on the footrest: the knee swings out, clear of the tank
       this.turn(`calf_${s}`, X, 1.5 - down * 1.15)
       this.turn(`foot_${s}`, X, -0.15 + down * 0.1)
     }
