@@ -555,15 +555,29 @@ if (view === 'top' || view === 'street') {
     }
     if (!paused) {
       player.update(dt, input, cam.yaw, collision, surface)
+      // a hard hit on a wall or a thing: the bike was knocked back, the camera jolts
+      if (player.riding && bike.impact > 2.5) {
+        cam.shake = Math.max(cam.shake, Math.min(0.7, bike.impact * 0.07))
+        thud()
+      }
       const city = levelName === 'saddar'
       // traffic and people in the way
+      const bx = bike.x, bz = bike.z
       const hit = !city ? -1 : traffic.collide(player.riding ? bike : player, player.riding ? 0.75 : 0.35)
       if (hit >= 0 && player.riding && Math.abs(bike.speed) > 2 && knock <= 0) {
         knock = 0.6
-        bike.vx *= 0.5
-        bike.vz *= 0.5
+        // bounce off the vehicle: away along the push it gave, and slower
+        const px = bike.x - bx, pz = bike.z - bz, pl = Math.hypot(px, pz)
+        const vn = pl > 1e-5 ? (bike.vx * px + bike.vz * pz) / pl : 0
+        if (vn < 0) {
+          bike.vx -= (px / pl) * vn * 1.35
+          bike.vz -= (pz / pl) * vn * 1.35
+          bike.knock(-vn)
+        }
+        bike.vx *= 0.6
+        bike.vz *= 0.6
         bike.bump = 1
-        cam.shake = 0.35
+        cam.shake = 0.45
         thud()
       }
       if (!player.riding && city) people.push(player.x, player.z, 0.35)

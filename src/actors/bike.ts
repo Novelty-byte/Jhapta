@@ -172,6 +172,8 @@ function fork(paint: THREE.Color) {
   return g
 }
 
+const HARD = 2.5 // m/s into a wall or vehicle: above this the bike is knocked back
+
 export class Bike {
   root = new THREE.Group() // position and heading
   lean = new THREE.Group() // roll into turns
@@ -196,6 +198,9 @@ export class Bike {
   gear = 1
   ridden = false
   bump = 0 // set on a wall hit, 0..1
+  impact = 0 // this frame's hardest hit, m/s into the wall (0: none)
+  jolt = 0 // 0..1 after a hard hit: the bike and rider pitch forward and settle
+  stun = 0 // seconds after a hard hit with the throttle cut, so the knock-back is felt
 
   private beacon: THREE.Mesh[] = []
   // As the Suzuki pickup (mission 5): the same handling with a van's body, size and top speed.
@@ -283,7 +288,10 @@ export class Bike {
     const rx = -fz, rz = fx // right of the heading
     let vf = this.vx * fx + this.vz * fz
     let vl = this.vx * rx + this.vz * rz
-    const thr = ctl ? Math.max(0, ctl.y) : 0
+    this.impact = 0
+    this.stun = Math.max(0, this.stun - dt)
+    this.jolt = Math.max(0, this.jolt - dt * 3)
+    const thr = ctl && this.stun <= 0 ? Math.max(0, ctl.y) : 0
     const brk = ctl ? Math.max(0, -ctl.y) : 0
     const hand = ctl?.brake ?? false
     this.throttle += (thr - this.throttle) * Math.min(1, dt * 6)
@@ -317,6 +325,7 @@ export class Bike {
     // (collision circles are 0.32 to 0.36 m, so each step stays well under that)
     const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vz) * dt) / 0.12))
     for (let i = 0; i < steps; i++) this.step(dt / steps, nfx, nfz, col)
+    if (this.impact > HARD) this.knock(this.impact)
     this.speed = this.vx * nfx + this.vz * nfz
     this.bump = Math.max(0, this.bump - dt * 3)
 
@@ -367,7 +376,19 @@ export class Bike {
       this.vx *= 1 - loss
       this.vz *= 1 - loss
       this.bump = Math.min(1, this.bump + -vn * 0.15)
+      // a hard hit bounces back off the wall a little
+      if (-vn > HARD) {
+        this.vx -= nx * vn * 0.3
+        this.vz -= nz * vn * 0.3
+        this.impact = Math.max(this.impact, -vn)
+      }
     }
+  }
+
+  // after a hard hit (m/s): the jolt, and a moment without throttle
+  knock(speed: number) {
+    this.jolt = Math.max(this.jolt, Math.min(1, speed / 9))
+    this.stun = 0.4
   }
 
   // the middle of a handlebar grip in world space (side 1 = left, -1 = right)
@@ -379,6 +400,7 @@ export class Bike {
     this.root.position.set(this.x, this.y, this.z)
     this.root.rotation.y = this.heading
     this.lean.rotation.z = this.leanAngle
+    this.lean.rotation.x = 0.09 * this.jolt * this.jolt // nose dips on a hard hit, then settles
     this.lean.position.y = Math.sin(performance.now() * 0.03) * 0.003 * this.rpm
     this.steerG.rotation.y = -this.steer * (0.45 - 0.37 * Math.min(1, Math.abs(this.speed) / 12))
     const spin = (this.speed / R_WHEEL) * dt
