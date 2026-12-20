@@ -24,7 +24,7 @@ const CREDITS = [
   ['Voices', 'Eenu and Umaima.'],
   ['Font', 'Noto Nastaliq Urdu, SIL Open Font License 1.1.'],
   ['Sounds', 'BigSoundBank, CC0: #281, #603, #3030, #2987, #906, #257, #260, #2520, #3594. Music, stings, sirens and the typing click are made in code.'],
-  ['Modelled in Blender', 'The traffic (buses, cars, rickshaws, pickups), the goods truck, AC units, roof water tanks, chhatris and the vendors' handcarts, made for this game (no outside assets).'],
+  ['Modelled in Blender', 'The traffic (buses, cars, rickshaws, pickups), the goods truck, AC units, roof water tanks, chhatris and the handcarts at the stalls, made for this game (no outside assets).'],
   ['Built in code', 'Bikes, the cars and buses parked at roadblocks, stalls, laundry, wires, street lamps, trees, grass, the container yard and the story sets.'],
   ['Made with', 'Three.js, Vite and TypeScript, for the Banao Express buildathon.'],
 ]
