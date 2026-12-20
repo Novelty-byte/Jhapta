@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GeoBuilder, rng, STYLE, type Vec3 } from './builder'
 import { at } from './props'
+import { kit } from './kit'
 import { ROAD, WALK, type Surface } from './surface'
 import type { Collision } from './collision'
 import type { MapData } from './mapdata'
@@ -24,6 +25,7 @@ const DARK = C(0x151515)
 const GREY = C(0x5a5a58)
 const CHROME = C(0xb0b0aa)
 const WOOD = C(0x7a5a3a)
+const WHITE = C(0xffffff)
 const WIRE = C(0x121212)
 const CLOTH = [0xe9e4d8, 0x9fb7c9, 0xc23b32, 0x2f5fa0, 0xe2c23a, 0x3d6b3a, 0xd8a7b5, 0x5a3e2b, 0xffffff, 0x6a1b9a].map(C)
 const FRUIT = { banana: C(0xe2c03a), orange: C(0xe8862a), guava: C(0x8db04a), onion: C(0x9a3a5a) }
@@ -86,11 +88,7 @@ function lumps(g: GeoBuilder, x: number, y: number, z: number, ry: number, w: nu
 function stall(g: GeoBuilder, x: number, y: number, z: number, ry: number, kind: StallKind, rnd: () => number) {
   const base = place(x, y, z, ry, 1, 1, 1).clone()
   if (kind === 'fruit' || kind === 'corn') {
-    g.box(at(base, 0, 0.82, 0), 1.8, 0.07, 0.9, WOOD, solid(rnd()))
-    for (const zz of [0.44, -0.44]) g.box(at(base, 0, 0.89, zz), 1.8, 0.08, 0.04, WOOD, solid())
-    for (const zz of [0.52, -0.52]) g.geometry(WHEEL, at(base, 0.2, 0.36, zz).multiply(new THREE.Matrix4().makeScale(0.36, 0.36, 0.05)), DARK, solid())
-    g.box(at(base, -1.15, 0.8, 0), 0.6, 0.05, 0.6, WOOD, solid())
-    g.box(at(base, 0.82, 0, 0), 0.06, 0.82, 0.06, WOOD, solid())
+    g.painted(kit.thela, base, WHITE, solid(rnd())) // the handcart, modelled in Blender (kit.ts)
     if (kind === 'fruit') {
       lumps(g, x, y + 0.92, z, ry, 1.5, 0.7, rnd() < 0.5 ? FRUIT.banana : FRUIT.orange, 0.09, 26, rnd, 1.8)
       lumps(g, x, y + 0.92, z, ry, 1.5, 0.7, rnd() < 0.5 ? FRUIT.guava : FRUIT.onion, 0.07, 14, rnd)

@@ -3,6 +3,8 @@
 #           the back on the wall at z 0, the bottom at y 0 (0.82 x 0.56 x 0.3 m)
 #   tank    a ribbed plastic roof water tank with a screw lid: unit radius and height, centred (tinted in the game)
 #   chhatri a domed stone pavilion on four columns for the roofs of the old stone buildings, base centred at 0
+#   thela   a street vendor's wooden handcart: plank bed (top at y 0.86) with a low rim, a painted frame running
+#           out into push handles (-x), two spoked wheels on an axle (x 0.2), legs at the front (+x); x along
 # Vertex colours only (linear), no materials. Written in the game's axes (y up) and turned into Blender's here.
 # Run: blender -b --factory-startup --python scripts/blender/kit.py   (writes public/models/kit.glb)
 import bpy, bmesh, math, os
@@ -61,6 +63,16 @@ def lathe(acc, prof, seg, cols, x=0.0, y=0.0, z=0.0, axis='y'):
         acc.add(verts, faces, cols[j] if isinstance(cols, list) else cols)
 
 
+def beam(acc, p, q, w, col):
+    """A square bar of half-width w from p to q (game axes)."""
+    d = (Vector(q) - Vector(p)).normalized()
+    u = d.cross(Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((1, 0, 0))).normalized() * w
+    v = d.cross(u).normalized() * w
+    P, Q = Vector(p), Vector(q)
+    vs = [tuple(c + a + b) for c in (P, Q) for a, b in ((-u, -v), (u, -v), (u, v), (-u, v))]
+    acc.add(vs, [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (3, 2, 1, 0), (4, 5, 6, 7)], col)
+
+
 # --- the AC unit: casing, a round fan grille, fins, a pipe, two brackets (kept light: there are many) ---
 ac = Acc()
 box(ac, 0, 0.28, 0.15, 0.82, 0.56, 0.3, CASE)
@@ -105,7 +117,7 @@ dome += [(0.08, 3.7), (0.06, 3.9), (0.1, 3.95), (0.0, 4.1)]
 lathe(ch, dome, 14, [SHADE, SHADE] + [STONE] * (len(dome) - 3))
 
 
-def export(name, acc):
+def export(name, acc, fix=False):
     me = bpy.data.meshes.new(name)
     me.from_pydata(acc.v, [], acc.f)
     me.update()
@@ -115,6 +127,8 @@ def export(name, acc):
     for i, f in enumerate(bm.faces):
         f[ci] = i
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    if fix:  # closed bars and rings built in any winding: face them all outwards
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     for f in bm.faces:
         f.smooth = True
     for e in bm.edges:
@@ -133,9 +147,38 @@ def export(name, acc):
     return ob
 
 
-for o in list(bpy.data.objects):
-    bpy.data.objects.remove(o, do_unlink=True)
-for o in (export('ac', ac), export('tank', tank), export('chhatri', ch)):
+# --- the handcart (thela): plank bed with a rim, a painted frame out into push handles, spoked wheels ---
+WOOD, WOOD2, WOODD, FRAME, TYRE, RIM = lin(0x7a5a3a), lin(0x8d6a45), lin(0x4a3422), lin(0x2f6a52), lin(0x1b1b1b), lin(0x8a8a84)
+th = Acc()
+for i in range(6):  # planks, gaps between them, two tones
+    box(th, 0, 0.84, -0.375 + i * 0.15, 1.8, 0.035, 0.14, WOOD if i % 2 else WOOD2)
+for zz in (-0.45, 0.45):  # side boards and the frame rails, out into handles
+    box(th, 0, 0.905, zz, 1.84, 0.1, 0.03, WOODD)
+    beam(th, (0.95, 0.79, zz * 0.9), (-1.45, 0.8, zz * 0.9), 0.03, FRAME)
+    beam(th, (0.85, 0.0, zz * 0.78), (0.85, 0.77, zz * 0.78), 0.025, FRAME)  # front legs
+    beam(th, (0.85, 0.25, zz * 0.78), (0.2, 0.36, zz * 0.85), 0.015, FRAME)  # brace to the axle
+for xx in (-0.92, 0.92):
+    box(th, xx, 0.905, 0, 0.03, 0.1, 0.93, WOODD)
+for xx in (-0.6, 0.0, 0.6):  # cross bearers under the planks
+    beam(th, (xx, 0.79, -0.41), (xx, 0.79, 0.41), 0.025, FRAME)
+beam(th, (0.85, 0.4, -0.35), (0.85, 0.4, 0.35), 0.015, FRAME)
+lathe(th, [(0.022, -0.36), (0.022, 0.36)], 6, RIM, 0.2, 0.36, 0.0, axis='z')  # handle grip and axle
+lathe(th, [(0.03, -0.42), (0.03, 0.42)], 6, TYRE, -1.42, 0.8, 0.0, axis='z')
+for s in (-1, 1):  # wheels: tyre, steel rim, hub, spokes
+    z0 = s * 0.52
+    lathe(th, [(0.3, -0.028), (0.345, -0.032), (0.36, 0.0), (0.345, 0.032), (0.3, 0.028), (0.3, -0.028)], 16, [TYRE, TYRE, TYRE, TYRE, RIM], 0.2, 0.36, z0, axis='z')
+    lathe(th, [(0.045, -0.04), (0.045, 0.04), (0.0, 0.04)], 8, RIM, 0.2, 0.36, z0, axis='z')
+    for k in range(10):
+        a = k * math.pi / 5
+        beam(th, (0.2 + 0.04 * math.cos(a), 0.36 + 0.04 * math.sin(a), z0 - s * 0.03 * (k % 2)), (0.2 + 0.3 * math.cos(a), 0.36 + 0.3 * math.sin(a), z0), 0.005, RIM)
+
+KIT = ('ac', 'tank', 'chhatri', 'thela')
+for o in list(bpy.data.objects):  # only the kit's own pieces: this may run in someone's open Blender
+    if o.name.split('.')[0] in KIT:
+        bpy.data.objects.remove(o, do_unlink=True)
+for o in bpy.context.selected_objects:
+    o.select_set(False)
+for o in (export('ac', ac), export('tank', tank), export('chhatri', ch), export('thela', th, True)):
     o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_materials='NONE',
                           export_vertex_color='ACTIVE', export_normals=True, export_texcoords=False, export_yup=True, export_apply=False)
