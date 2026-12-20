@@ -141,6 +141,9 @@ def export(name, acc, fix=False):
         for li in p.loop_indices:
             col.data[li].color = (*c, 1.0)
     me.color_attributes.active_color = col
+    old = bpy.data.objects.get(name)  # the game looks pieces up by their exact name
+    if old:
+        bpy.data.objects.remove(old, do_unlink=True)
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
     print(name, sum(len(p.vertices) - 2 for p in me.polygons), 'tris')
@@ -172,13 +175,29 @@ for s in (-1, 1):  # wheels: tyre, steel rim, hub, spokes
         a = k * math.pi / 5
         beam(th, (0.2 + 0.04 * math.cos(a), 0.36 + 0.04 * math.sin(a), z0 - s * 0.03 * (k % 2)), (0.2 + 0.3 * math.cos(a), 0.36 + 0.3 * math.sin(a), z0), 0.005, RIM)
 
-KIT = ('ac', 'tank', 'chhatri', 'thela')
+# --- the street light: a tapered steel pole on a plinth, a curved arm out over the road (+x) to a lamp housing,
+# a crossarm with insulators for the power line, a junction box; pole at 0, 7.2 m to the arm ---
+GALV, GALVD, CONC, INS, BOXC = lin(0x8c8f8a), lin(0x5d605c), lin(0xa49d90), lin(0xd9d4c4), lin(0x6f7d6a)
+lp = Acc()
+lathe(lp, [(0.2, 0.0), (0.2, 0.35), (0.16, 0.4), (0.0, 0.41)], 6, CONC)
+lathe(lp, [(0.11, 0.4), (0.085, 3.5), (0.06, 7.25), (0.0, 7.3)], 8, [GALV, GALV, GALVD])
+for i in range(6):  # the arm: rises out of the pole and curves level over the road
+    t0, t1 = i / 6, (i + 1) / 6
+    pt = lambda t: (1.75 * t, 6.7 + 0.9 * math.sin(t * math.pi / 2), 0.0)
+    beam(lp, pt(t0), pt(t1), 0.028, GALV)
+box(lp, 1.72, 7.53, 0, 0.5, 0.1, 0.22, GALVD)  # lamp housing (the glow is drawn by the game under it)
+beam(lp, (0, 6.9, -0.65), (0, 6.9, 0.65), 0.035, GALVD)  # crossarm and insulators
+for zz in (-0.55, 0.0, 0.55):
+    lathe(lp, [(0.035, 6.93), (0.05, 6.98), (0.03, 7.02), (0.045, 7.06), (0.0, 7.1)], 6, INS, 0.0, 0.0, zz)
+box(lp, -0.12, 1.5, 0, 0.12, 0.38, 0.2, BOXC)  # junction box
+
+KIT = ('ac', 'tank', 'chhatri', 'thela', 'lamp')
 for o in list(bpy.data.objects):  # only the kit's own pieces: this may run in someone's open Blender
     if o.name.split('.')[0] in KIT:
         bpy.data.objects.remove(o, do_unlink=True)
 for o in bpy.context.selected_objects:
     o.select_set(False)
-for o in (export('ac', ac), export('tank', tank), export('chhatri', ch), export('thela', th, True)):
+for o in (export('ac', ac), export('tank', tank), export('chhatri', ch), export('thela', th, True), export('lamp', lp, True)):
     o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_materials='NONE',
                           export_vertex_color='ACTIVE', export_normals=True, export_texcoords=False, export_yup=True, export_apply=False)

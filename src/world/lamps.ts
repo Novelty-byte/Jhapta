@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import { GeoBuilder, STYLE, rng } from './builder'
-import { LAYER } from './textures'
+import { kit } from './kit'
 import { WALK, type Surface } from './surface'
 import type { Collision } from './collision'
 import type { MapData } from './mapdata'
+
+const WHITE = new THREE.Color(1, 1, 1)
 
 // Street lamps (plan section 5, night): concrete poles with an arm over the road along every driven road, and
 // the light they throw painted into a texture over the whole map (orange pools on the road, a warm spill in
@@ -11,8 +13,6 @@ import type { MapData } from './mapdata'
 const SPACING = 34
 const PPM = 1 // pixels per metre of the light texture
 const DRIVEN = new Set(['trunk', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'residential', 'unclassified', 'living_street', 'service'])
-const POLE = new THREE.Color(0x8d8a84)
-const POLE_GEO = new THREE.CylinderGeometry(0.06, 0.1, 1, 6).translate(0, 0.5, 0)
 
 export interface Lamps {
   texture: THREE.CanvasTexture
@@ -64,8 +64,6 @@ export function buildLamps(map: MapData, worldTile: (x: number, z: number) => Ge
   // lamps along the driven roads, on the footpath at the kerb, sides alternating
   const heads: number[] = []
   const tmp = new THREE.Matrix4()
-  const q = new THREE.Quaternion()
-  const up = new THREE.Vector3(0, 1, 0)
   for (const r of map.roads) {
     if (!DRIVEN.has(map.types[r.t])) continue
     const p = r.p
@@ -85,12 +83,11 @@ export function buildLamps(map: MapData, worldTile: (x: number, z: number) => Ge
         if (surface.kind(x, z) !== WALK || col.inside(x, z) || col.resolve({ x, z }, 0.3) > 0) continue
         const h = 7.2
         const geo = worldTile(x, z)
-        geo.geometry(POLE_GEO, tmp.makeScale(1, h, 1).setPosition(x, 0.17, z), POLE, [LAYER.concrete, STYLE.prop, rnd(), 1])
-        // the arm reaches out over the road
+        // the steel pole modelled in Blender (kit.ts), its arm out over the road
+        const seed = rnd()
+        rnd() // (keeps the random stream as it was)
+        geo.painted(kit.lamp, tmp.makeRotationY(Math.atan2(lz, -lx)).setPosition(x, 0.17, z), WHITE, [0, STYLE.solid, seed, 0])
         const ex = x - lx * 1.7, ez = z - lz * 1.7
-        q.setFromUnitVectors(up, new THREE.Vector3(-lx, 0.25, -lz).normalize())
-        tmp.compose(new THREE.Vector3(x, h + 0.05, z), q, new THREE.Vector3(0.6, 1.75, 0.6))
-        geo.geometry(POLE_GEO, tmp, POLE, [LAYER.concrete, STYLE.prop, rnd(), 1])
         col.addCircle(x, z, 0.14)
         heads.push(ex, h + 0.35, ez)
         pool(ex, ez, 11, '255,150,62', 0.62)
